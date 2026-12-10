@@ -88,6 +88,7 @@ test("reaction picker works from the keyboard and returns focus", async ({ page 
   await expect(trigger).toBeFocused();
 
   await page.keyboard.press("Enter");
+  await expect(picker.getByRole("searchbox", { name: "Search emoji" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(picker.getByRole("button", { name: "React with 🤙" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
