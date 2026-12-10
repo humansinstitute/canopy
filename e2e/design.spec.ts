@@ -210,7 +210,7 @@ test("reaction picker controls are reachable at 320px with the largest text", as
   const card = page.getByTestId("event-card").filter({ hasText: "Morning from the canopy" });
   await card.getByRole("button", { name: "Choose a reaction" }).click();
   const picker = page.getByRole("dialog", { name: "Choose a reaction" });
-  for (const control of [picker.getByRole("button", { name: "React with 🤙" }), picker.getByRole("button", { name: "React with 🙏" }), picker.getByRole("button", { name: "React with grinning" }), picker.getByRole("button", { name: "React with custom emoji :canopy:" }), picker.getByRole("textbox", { name: "Any emoji" })]) {
+  for (const control of [picker.getByRole("button", { name: "React with 🤙" }), picker.getByRole("button", { name: "React with a dislike" }), picker.getByRole("button", { name: "React with grinning" }), picker.getByRole("button", { name: "React with custom emoji :canopy:" }), picker.getByRole("textbox", { name: "Any emoji" })]) {
     await control.scrollIntoViewIfNeeded();
     const box = await control.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(43.5);

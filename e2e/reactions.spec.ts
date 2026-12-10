@@ -68,8 +68,27 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 860 
     expect((await reactionTemplates(fixture))[3]!.content).toBe("+");
     await expect(longCard.getByRole("button", { name: "Like note" })).toHaveAttribute("aria-pressed", "true");
     await expect(longCard.getByRole("button", { name: "Like note" })).toHaveText("Liked");
+
+    // Standard NIP-25 dislikes are available without needing someone else's dislike chip first.
+    ({ picker } = await openPicker(page, "Morning from the canopy"));
+    await picker.getByRole("button", { name: "React with a dislike", exact: true }).click();
+    await expect.poll(async () => (await reactionTemplates(fixture)).length).toBe(5);
+    expect((await reactionTemplates(fixture))[4]!.content).toBe("-");
   });
 }
+
+test("standard dislikes remain available when the picker shows recent reactions", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("canopy.recentReactions.v1", JSON.stringify(
+    ["🔥", "🦩", "🤙", "👀"].map((content) => ({ kind: "unicode", content })),
+  )));
+  const fixture = await installDesignFixture(page);
+  await signIn(page);
+  const { picker } = await openPicker(page, "Morning from the canopy");
+  await expect(picker.getByRole("region", { name: "Recently used" })).toBeVisible();
+  await picker.getByRole("button", { name: "React with a dislike", exact: true }).click();
+  await expect.poll(() => fixture.signed.filter((event) => event.kind === 7).map((event) => event.content)).toEqual(["-"]);
+  expect(fixture.blockedNetwork).toEqual([]);
+});
 
 test("reaction picker works from the keyboard and returns focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });

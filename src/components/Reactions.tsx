@@ -67,7 +67,7 @@ export function ReactionSummary({ groups, disabled, onReact }: { groups: Reactio
   </div>;
 }
 
-const QUICK = ["🤙", "🔥", "😂", "🫡", "👀", "🧡", "⚡", "🙏"];
+const QUICK = ["🤙", "🔥", "😂", "🫡", "👀", "🧡", "⚡", "-"];
 
 /** Moves focus between grid buttons with the arrow keys, Home and End (WAI-ARIA grid-style roving focus). */
 function handleGridKeys(event: React.KeyboardEvent<HTMLElement>) {
@@ -97,7 +97,10 @@ export function ReactionPicker({ anchor, onPick, onClose }: { anchor: HTMLElemen
   const needle = query.trim().toLowerCase().replace(/^:|:$/g, "");
   const library = useMemo(() => needle ? searchEmoji(needle, 200) : EMOJI_LIBRARY, [needle]);
   const custom = useMemo(() => customEmoji.filter((emoji) => !needle || emoji.shortcode.toLowerCase().includes(needle)), [customEmoji, needle]);
-  const quick: ReactionChoice[] = recent.length >= 4 ? recent.slice(0, 8) : QUICK.map((content) => ({ kind: "unicode", content }));
+  // Keep the standard NIP-25 dislike available even when personal recents replace the quick emoji.
+  const quick: ReactionChoice[] = recent.length >= 4
+    ? [...recent.slice(0, 7), { kind: "unicode", content: "-" }]
+    : QUICK.map((content) => ({ kind: "unicode", content }));
 
   useLayoutEffect(() => {
     const place = () => {
@@ -168,7 +171,7 @@ export function ReactionPicker({ anchor, onPick, onClose }: { anchor: HTMLElemen
         {!needle && <section aria-label={recent.length >= 4 ? "Recently used" : "Quick reactions"}>
           <h3>{recent.length >= 4 ? "Recently used" : "Quick reactions"}</h3>
           <div className="reaction-grid reaction-grid--quick" onKeyDown={handleGridKeys}>
-            {quick.map((choice) => <button type="button" key={reactionKey(choice)} onClick={() => pick(choice)} aria-label={`React with ${choice.kind === "custom" ? `:${choice.shortcode}:` : choice.content}`}><ReactionGlyph choice={choice} /></button>)}
+            {quick.map((choice) => <button type="button" key={reactionKey(choice)} onClick={() => pick(choice)} title={choice.kind === "unicode" && choice.content === "-" ? "Dislike" : undefined} aria-label={choice.kind === "unicode" && choice.content === "-" ? "React with a dislike" : `React with ${choice.kind === "custom" ? `:${choice.shortcode}:` : choice.content}`}><ReactionGlyph choice={choice} /></button>)}
           </div>
         </section>}
         {custom.length > 0 && <section aria-label="Your custom emoji">
