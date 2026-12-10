@@ -87,11 +87,13 @@ test("desktop reconnects through window.nostr and refreshes the followed feed", 
   expect(desktopMentionReply.tags.filter(([name, value]) => name === "p" && value === ownerPubkey)).toHaveLength(1);
   expect(desktopMentionReply.tags.filter(([name, value]) => name === "p" && value === authorPubkey)).toHaveLength(1);
 
-  await desktopCard.getByRole("button", { name: "Quote note" }).click();
+  await desktopCard.getByRole("button", { name: "Repost or quote note" }).click();
+  await desktopCard.getByRole("menuitem", { name: "Quote note" }).click();
   await expect(desktopCard.getByLabel("Quoting Desktop Friend")).toContainText("Already in the followed feed");
   await desktopCard.getByRole("button", { name: "Cancel quote" }).click();
   await expect(desktopCard.getByLabel("Quoting Desktop Friend")).toHaveCount(0);
-  await desktopCard.getByRole("button", { name: "Quote note" }).click();
+  await desktopCard.getByRole("button", { name: "Repost or quote note" }).click();
+  await desktopCard.getByRole("menuitem", { name: "Quote note" }).click();
   await desktopCard.getByRole("textbox", { name: "Add a comment (optional)…" }).fill("Desktop quote");
   await desktopCard.getByRole("button", { name: "Publish quote" }).click();
   await expect(desktopCard.getByText("Quote published.")).toBeVisible();
@@ -146,9 +148,12 @@ test("desktop reconnects through window.nostr and refreshes the followed feed", 
   const searchBounds = await primaryNav.getByRole("button", { name: "Search" }).boundingBox();
   const postBounds = await primaryNav.getByRole("button", { name: "Create post" }).boundingBox();
   const bookmarkBounds = await primaryNav.getByRole("button", { name: "Bookmarks" }).boundingBox();
-  expect(navBounds!.width).toBeGreaterThanOrEqual(420);
-  expect(postBounds!.x - (searchBounds!.x + searchBounds!.width)).toBeGreaterThan(10);
-  expect(bookmarkBounds!.x - (postBounds!.x + postBounds!.width)).toBeGreaterThan(10);
+  // Wide screens use a labelled sidebar beside the feed: items stack, Post sits apart below them, nothing overlaps the column.
+  const feedBounds = await page.getByRole("region", { name: "Notes from people you follow" }).boundingBox();
+  expect(navBounds!.x + navBounds!.width).toBeLessThan(feedBounds!.x);
+  expect(searchBounds!.width).toBeGreaterThanOrEqual(160);
+  expect(bookmarkBounds!.y).toBeGreaterThan(searchBounds!.y + searchBounds!.height - 1);
+  expect(postBounds!.y - (bookmarkBounds!.y + bookmarkBounds!.height)).toBeGreaterThan(10);
 
   await primaryNav.getByRole("button", { name: "Bookmarks" }).click();
   await expect(page).toHaveURL(/\/saved\/bookmarks$/);

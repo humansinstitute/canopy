@@ -12,6 +12,28 @@ Canopy prefers every valid relay in the signed-in account's current NIP-65 kind-
 
 The Canopy wordmark returns to the home feed and scrolls to its top. Pulling down from the top restarts the reactive relay subscriptions to request fresh notes. Note actions use consistent inline SVG icons so rendering does not depend on platform emoji.
 
+## Design system and reading controls
+
+The browser interface follows the Ambulando artefact kit ([andymdavid/ambulando-artefacts](https://github.com/andymdavid/ambulando-artefacts), kit 0.3): its token names and roles, violet primary with lilac emphasis, orange only for attention (unread badges, zaps, warnings), Geist and Geist Mono, 4–64px spacing steps and 6/12px radii, sentence-case headings and a 12px floor for anything a person must read. Canopy replaces the kit's near-black neutrals with deep navy. Geist and Geist Mono are bundled from the kit under the SIL Open Font License (`src/assets/fonts/Geist-OFL.txt`); no third-party font service is contacted.
+
+**Text and display** (account menu, or the **Aa** header button on wider screens) sets text size (14–20px), line spacing (compact, default, relaxed) and typeface (Geist, System, or Serif for note text only). The choice is stored per browser in `canopy.display.v1`, applies before first paint, and never touches account, network or wallet settings. Every length is in rem so the whole interface scales with it; touch targets stay at least 44px and small text at least 12px at every size.
+
+Phones and tablets use a bottom navigation bar; screens 900px and wider use a labelled sidebar with the Post button. Note actions are Reply, Repost (a menu with Repost and Quote), Like, React, Zap and Save. They show labels when the card is wide enough and become a tidy 3×2 grid when six icons cannot share a row. The note menu includes **Zap a custom amount…** alongside long-press, right-click and Shift+Enter on Zap.
+
+## Reactions
+
+Reactions follow NIP-25 with NIP-30 custom emoji. **Like** publishes `+`. **React** opens a picker with quick reactions, a searchable emoji list, the account's custom emoji, and an **Any emoji** field that accepts any single Unicode emoji (ZWJ sequences, skin tones, flags and keycaps included). Custom emoji come from the account's NIP-51 kind 10030 emoji list and the kind 30030 sets it references. A custom reaction carries exactly one `:shortcode:` and one `["emoji", shortcode, url, set-address?]` tag. Every reaction's `e` tag carries a relay hint and the reacted note's author, with `p` and `k` tags.
+
+Notes show grouped reaction chips (one vote per person per reaction, likes first); tapping a chip adds the same reaction. `+` and empty content count as likes, `-` as a dislike, and other emoji display as themselves. Custom emoji images render only from HTTPS URLs; anything else is shown as text and cannot be re-sent. `:shortcode:` in note text renders as an image only when the note carries the matching emoji tag. Activity shows the reaction itself. Reactions for visible notes are kept live through one subscription per relay set, backfilled with a two-minute freshness window, retried after failures and refetched on refresh or relay changes. Reactions are additive: Canopy does not publish NIP-09 deletions to undo them.
+
+## Content warnings and mutes
+
+Notes with a NIP-36 `content-warning` tag stay covered, showing the reason, until **Show note** is chosen. Public `p` entries in the account's newest NIP-51 kind 10000 mute list hide those authors from the home feed and Activity. Canopy reads the mute list but does not edit it, and encrypted private mute entries are not decrypted.
+
+## Known gaps
+
+Canopy is a focused daily-driver client, not a complete Nostr implementation. Not yet supported: direct messages (NIP-04/NIP-17), deleting notes or reactions (NIP-09 kind 5 would also need adding to the signer allowlist), muting from the interface, long-form articles (NIP-23) beyond saved addresses, hashtag and global feeds, remote signers (NIP-46), push notifications, and kind 17 reactions to websites.
+
 ## Signer startup and session restoration
 
 Canopy passively watches for the complete NIP-07 surface, including late injection after NBrowser finishes loading the document. Missing-signer guidance updates automatically without a reload. NStack readiness is independent and does not authorize login. A remembered session makes one automatic restoration attempt per document; a denied or locked signer stays retryable through **Continue with Nostr**. First-time visitors are never prompted automatically. Relay hints are requested after public-key approval.
@@ -76,6 +98,19 @@ Set `CANOPY_BASE_URL=https://your-managed-origin.example` when running the brows
 Set `CANOPY_TEST_PORT=4187` (or another free port) when the default local browser-test port is occupied.
 
 The production output is static in `dist/`. No application database or backend is required.
+
+The managed app serves `dist/` from this checkout on every request, so `npm run build` and `npm run check` in that checkout publish immediately. To validate without activating, build into an ignored directory and point the test server at it:
+
+```sh
+OUT=$PWD/tmp/docs/handoffs/canopy-build
+CANOPY_BUILD_OUT_DIR=$OUT npm run check
+CANOPY_DIST_DIR=$OUT CANOPY_TEST_PORT=4197 npx playwright test
+CANOPY_DIST_DIR=$OUT CANOPY_SHOT_DIR=$PWD/tmp/docs/handoffs/shots npx playwright test --project design-chromium
+```
+
+Each build records its identity, the `package.json` version plus the source commit (suffixed `-modified` when tracked files were uncommitted, or set with `CANOPY_BUILD_COMMIT`). It appears at the foot of the account menu, in `dist/build.json`, and in `/api/health` as `build`. The health field needs the running server to be restarted after this change.
+
+The `design-chromium` project checks layouts at 320, 390, 820 and 1440px and at both text-size extremes: no sideways scrolling, overlapping controls, focus hidden behind navigation, text under 12px, or touch targets under 44px. It also covers keyboard reach and NIP-25/NIP-30 reaction tags. Its fixture signs only with a throwaway key and blocks every WebSocket and non-local request. `CANOPY_SHOT_DIR` saves a screenshot of each screen.
 
 ## Managed activation
 

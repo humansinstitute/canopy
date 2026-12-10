@@ -5,6 +5,7 @@ import { ensureProfile, getReferencedEvent, subscribeReferencedEvent } from "../
 import { parseContent } from "../lib/content";
 import { Avatar, useProfile } from "./Avatar";
 import { navigationTargetForEvent, type OpenThread } from "../lib/threading";
+import { emojifyText } from "../lib/reactions";
 
 function ProfileMention({ reference, readRelays, onOpenProfile }: { reference: ProfileReference; readRelays: string[]; onOpenProfile(pubkey: string): void }) {
   const profile = useProfile(reference.pubkey);
@@ -12,9 +13,16 @@ function ProfileMention({ reference, readRelays, onOpenProfile }: { reference: P
   return <button className="profile-reference" type="button" onClick={() => onOpenProfile(reference.pubkey)} aria-label={`View ${profile.name}'s profile`}><Avatar pubkey={reference.pubkey} size="small" /><span>@{profile.name}</span></button>;
 }
 
-export function RichNoteText({ segments, readRelays, onOpenProfile }: { segments: ReferenceSegment[]; readRelays: string[]; onOpenProfile(pubkey: string): void }) {
+/** Text with NIP-30 custom emoji: ":shortcode:" renders as an image only when the event carries a matching emoji tag. */
+export function EmojiText({ text, tags }: { text: string; tags: string[][] }) {
+  const parts = emojifyText(text, tags);
+  if (parts.length === 1 && typeof parts[0] === "string") return <>{text}</>;
+  return <>{parts.map((part, index) => typeof part === "string" ? part : <img className="custom-emoji custom-emoji--inline" src={part.url} alt={`:${part.shortcode}:`} title={`:${part.shortcode}:`} loading="lazy" decoding="async" key={`${part.shortcode}-${index}`} />)}</>;
+}
+
+export function RichNoteText({ segments, tags = [], readRelays, onOpenProfile }: { segments: ReferenceSegment[]; tags?: string[][]; readRelays: string[]; onOpenProfile(pubkey: string): void }) {
   return <>{segments.map((segment, index) => segment.kind === "text"
-    ? <span key={`text-${index}`}>{segment.text}</span>
+    ? <span key={`text-${index}`}><EmojiText text={segment.text} tags={tags} /></span>
     : segment.kind === "profile"
       ? <ProfileMention key={`${segment.raw}-${index}`} reference={segment} readRelays={readRelays} onOpenProfile={onOpenProfile} />
       : <span className="event-reference-label" key={`${segment.raw}-${index}`}>referenced post</span>)}</>;

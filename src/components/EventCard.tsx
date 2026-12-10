@@ -9,7 +9,9 @@ import { parseContent, shouldCollapsePost } from "../lib/content";
 import { parseNostrReferences, referenceAwareText } from "../lib/references";
 import { Avatar, useProfile } from "./Avatar";
 import { getProfileEvent } from "../lib/nostr";
-import { likeNote, replyToNote, repostNote, validateZapAmount, zapNote, type InteractionSummary, type InvoicePayer } from "../lib/interactions";
+import { replyToNote, repostNote, validateZapAmount, zapNote, type InteractionSummary, type InvoicePayer } from "../lib/interactions";
+import { reactToNote, rememberReaction, type ReactionChoice } from "../lib/reactions";
+import { ReactionGlyph, ReactionPicker, ReactionSummary, useReactionGroups } from "./Reactions";
 import { EmbeddedEvent, RichNoteText } from "./NostrReferences";
 import { EnhancedTextarea } from "./EnhancedTextarea";
 import { useBookmarks } from "./BookmarkProvider";
@@ -30,6 +32,40 @@ function timeAgo(timestamp: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
   return `${Math.floor(seconds / 86400)}d`;
+}
+
+function fullDate(timestamp: number): string {
+  return new Date(timestamp * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Closes a popup on Escape or a pointer press outside it, returning focus to its trigger on Escape. */
+function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | null>>, onClose: () => void, trigger?: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+      trigger?.current?.focus();
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (refs.some((ref) => ref.current?.contains(event.target as Node))) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("pointerdown", onPointer, true); };
+  }, [open, onClose, refs, trigger]);
+}
+
+/** Up/Down/Home/End move between menu items. */
+function handleMenuKeys(event: React.KeyboardEvent<HTMLElement>) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : undefined;
+  if (next === undefined) return;
+  event.preventDefault();
+  items[(next + items.length) % items.length]?.focus();
 }
 
 type ActiveMedia = { kind: "image" | "video"; src: string; label: string; opener?: HTMLElement };
@@ -79,9 +115,10 @@ function resultMessage(action: string, result: InteractionSummary): string {
   return result.status === "partial" ? `${action} published; some relays were unavailable.` : `${action} published.`;
 }
 
-function ActionIcon({ name, filled = false }: { name: "like" | "reply" | "quote" | "repost" | "zap" | "bookmark"; filled?: boolean }) {
+function ActionIcon({ name, filled = false }: { name: "like" | "reply" | "quote" | "repost" | "zap" | "bookmark" | "react"; filled?: boolean }) {
+  if (name === "react") return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="12" r="8" /><path d="M8 14.5a4 4 0 0 0 6 0M8.5 10h.01M13.5 10h.01" /><path d="M19 3v4M17 5h4" /></svg>;
   if (name === "like") return <svg viewBox="0 0 24 24" aria-hidden="true"><path fill={filled ? "currentColor" : "none"} d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" /></svg>;
-  if (name === "reply") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 17-5-5 5-5" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>;
+  if (name === "reply") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /></svg>;
   if (name === "quote") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17H4a2 2 0 0 1-2-2v-3a5 5 0 0 1 5-5" /><path d="M17 17h-3a2 2 0 0 1-2-2v-3a5 5 0 0 1 5-5" /></svg>;
   if (name === "repost") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="m7 22-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></svg>;
   if (name === "bookmark") return <svg viewBox="0 0 24 24" aria-hidden="true"><path fill={filled ? "currentColor" : "none"} d="M6 3h12v18l-6-4-6 4V3Z" /></svg>;
@@ -128,6 +165,27 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
   const [contentExpanded, setContentExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeMedia, setActiveMedia] = useState<ActiveMedia>();
+  const [reactionOpen, setReactionOpen] = useState(false);
+  const [reactionPending, setReactionPending] = useState(false);
+  const [repostMenuOpen, setRepostMenuOpen] = useState(false);
+  const [warningRevealed, setWarningRevealed] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const repostRef = useRef<HTMLDivElement>(null);
+  const repostButtonRef = useRef<HTMLButtonElement>(null);
+  const reactButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRefs = useMemo(() => [menuRef, menuButtonRef], []);
+  const repostRefs = useMemo(() => [repostRef, repostButtonRef], []);
+  const closeMenu = useMemo(() => () => setMenuOpen(false), []);
+  const closeRepostMenu = useMemo(() => () => setRepostMenuOpen(false), []);
+  const closeReactions = useMemo(() => () => setReactionOpen(false), []);
+  useDismiss(menuOpen, menuRefs, closeMenu, menuButtonRef);
+  useDismiss(repostMenuOpen, repostRefs, closeRepostMenu, repostButtonRef);
+  const reactionGroups = useReactionGroups(event, readRelays, !mock);
+  const myReaction = reactionGroups.find((group) => group.mine && group.key !== "+");
+  const likedByMe = liked || reactionGroups.some((group) => group.mine && group.key === "+");
+  const contentWarning = event.tags.find((tag) => tag[0] === "content-warning");
+  const hidden = Boolean(contentWarning) && !warningRevealed;
   const zapPendingRef = useRef(false);
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressPointer = useRef<{ id: number; x: number; y: number } | undefined>(undefined);
@@ -156,12 +214,12 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
   }
 
   async function submitLike() {
-    if (liked || likePending) return;
+    if (likedByMe || likePending) return;
     setLiked(true);
     setLikePending(true);
     setMessage(undefined);
     try {
-      const result = await likeNote(event, writeRelays, pool);
+      const result = await reactToNote(event, { kind: "unicode", content: "+" }, writeRelays, pool, readRelays[0]);
       const nextMessage = resultMessage("Like", result);
       onPublished(result.event);
       setMessage(nextMessage);
@@ -170,6 +228,24 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
       setMessage(error instanceof Error ? error.message : "The like could not be published.");
     } finally {
       setLikePending(false);
+    }
+  }
+
+  async function submitReaction(choice: ReactionChoice) {
+    if (choice.kind === "unicode" && choice.content === "+") { void submitLike(); return; }
+    if (reactionPending) return;
+    setReactionPending(true);
+    setMessage(undefined);
+    try {
+      const result = await reactToNote(event, choice, writeRelays, pool, readRelays[0]);
+      const nextMessage = resultMessage("Reaction", result);
+      onPublished(result.event);
+      rememberReaction(choice);
+      setMessage(nextMessage);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The reaction could not be published.");
+    } finally {
+      setReactionPending(false);
     }
   }
 
@@ -291,23 +367,9 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
     guardFollowUpZapEvents();
     openCustomZap();
   }
-  return (
-    <article className="event-card" data-testid="event-card">
-      <div className="event-head">
-        <button className="author-button" type="button" onClick={() => onOpenProfile(event.pubkey)} aria-label={`View ${profile.name}'s profile`}>
-          <Avatar pubkey={event.pubkey} />
-          <span className="event-author"><strong>{profile.name}</strong><small>{timeAgo(event.created_at)}</small></span>
-        </button>
-        <button className="icon-button" type="button" aria-label="More note options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>•••</button>
-        {menuOpen && <div className="event-menu" role="menu" aria-label="Post options">
-          <button type="button" role="menuitem" onClick={() => copyIdentifier(eventUrl(window.location.origin, event.id, readRelays, { author: event.pubkey, kind: event.kind }), "Canopy link")}>Copy Canopy link</button>
-          <button type="button" role="menuitem" onClick={() => copyIdentifier(`nostr:${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind, relays: readRelays.slice(0, 4) })}`, "Event reference")}>Copy event reference</button>
-          <button type="button" role="menuitem" onClick={() => copyIdentifier(event.id, "Raw event ID")}>Copy raw event ID</button>
-        </div>}
-      </div>
-      {showReplyContext && replyContext && <ReplyContextIndicator eventId={event.id} context={replyContext} readRelays={readRelays} mock={mock} onOpenThread={onOpenThread} />}
+  const body = <>
       {parsed.text && <div className="event-copy">
-        <p id={contentId} className={`event-content${collapsible && !contentExpanded ? " event-content--collapsed" : ""}`}><RichNoteText segments={references.segments} readRelays={readRelays} onOpenProfile={onOpenProfile} /></p>
+        <p id={contentId} className={`event-content${collapsible && !contentExpanded ? " event-content--collapsed" : ""}`}><RichNoteText segments={references.segments} tags={event.tags} readRelays={readRelays} onOpenProfile={onOpenProfile} /></p>
         {collapsible && <button className="read-more-button" type="button" aria-controls={contentId} aria-expanded={contentExpanded} onClick={() => setContentExpanded((expanded) => !expanded)}>{contentExpanded ? "Show less" : "Read more"}</button>}
       </div>}
       {references.events.length > 0 && <div className="embedded-events" aria-label="Referenced events">{references.events.map((reference) => <EmbeddedEvent reference={reference} readRelays={readRelays} mock={mock} onOpenThread={onOpenThread} key={reference.raw} />)}</div>}
@@ -319,18 +381,52 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
       {parsed.videos.length > 0 && <div className="video-grid" aria-label="Videos attached to this note">{parsed.videos.map((video, index) => <VideoPreview key={video} src={video} index={index} onOpen={setActiveMedia} />)}</div>}
       {parsed.links.map((link) => (
         <a className="link-card" href={link} target="_blank" rel="noopener noreferrer" key={link}>
-          <span>Open link</span><small>{new URL(link).hostname}</small>
+          <span>{new URL(link).hostname.replace(/^www\./, "")}</span><small>{link.replace(/^https?:\/\//, "").slice(0, 80)}</small>
         </a>
       ))}
-      {requestLogin ? <div className="event-actions"><button type="button" onClick={requestLogin}>Log in to interact</button></div> : <div className="event-actions" aria-label="Note actions">
-        <button type="button" aria-label="Like note" onClick={submitLike} disabled={likePending || liked}><ActionIcon name="like" filled={liked} />{liked ? "Liked" : "Like"}</button>
-        <button type="button" aria-label="Reply to note" onClick={() => { setReplyOpen((open) => !open); setQuoteOpen(false); setZapOpen(false); }} disabled={Boolean(busy)}><ActionIcon name="reply" />Reply</button>
-        <button type="button" aria-label="Quote note" onClick={() => { setQuoteOpen((open) => !open); setReplyOpen(false); setZapOpen(false); }} disabled={Boolean(busy)}><ActionIcon name="quote" />Quote</button>
-        <button type="button" aria-label="Repost note" onClick={() => run("repost", () => repostNote(event, writeRelays, pool))} disabled={Boolean(busy) || reposted}><ActionIcon name="repost" />{reposted ? "Reposted" : "Repost"}</button>
+  </>;
+
+  return (
+    <article className="event-card" data-testid="event-card">
+      <div className="event-head">
+        <button className="author-button" type="button" onClick={() => onOpenProfile(event.pubkey)} aria-label={`View ${profile.name}'s profile`}>
+          <Avatar pubkey={event.pubkey} />
+          <span className="event-author"><strong>{profile.name}</strong><small><time dateTime={new Date(event.created_at * 1000).toISOString()} title={fullDate(event.created_at)}>{timeAgo(event.created_at)}</time></small></span>
+        </button>
+        <div className="menu-anchor">
+          <button ref={menuButtonRef} className="icon-button" type="button" aria-label="More note options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></svg></button>
+          {menuOpen && <div ref={menuRef} className="event-menu popup-menu" role="menu" aria-label="Post options" onKeyDown={handleMenuKeys}>
+            <button type="button" role="menuitem" autoFocus onClick={() => copyIdentifier(eventUrl(window.location.origin, event.id, readRelays, { author: event.pubkey, kind: event.kind }), "Canopy link")}>Copy Canopy link</button>
+            <button type="button" role="menuitem" onClick={() => copyIdentifier(`nostr:${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind, relays: readRelays.slice(0, 4) })}`, "Event reference")}>Copy event reference</button>
+            <button type="button" role="menuitem" onClick={() => copyIdentifier(event.id, "Raw event ID")}>Copy raw event ID</button>
+            {!requestLogin && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); if (!zapPendingRef.current) openCustomZap(); }} disabled={zapPending}>Zap a custom amount…</button>}
+          </div>}
+        </div>
+      </div>
+      {showReplyContext && replyContext && <ReplyContextIndicator eventId={event.id} context={replyContext} readRelays={readRelays} mock={mock} onOpenThread={onOpenThread} />}
+      {contentWarning && <div className="content-warning" role="note">
+        <p><strong>Content warning</strong>{contentWarning[1] ? <span>{contentWarning[1]}</span> : <span>The author marked this note as sensitive.</span>}</p>
+        <button type="button" className="secondary-button compact" aria-expanded={!hidden} onClick={() => setWarningRevealed((value) => !value)}>{hidden ? "Show note" : "Hide note"}</button>
+      </div>}
+      {!hidden && body}
+      <ReactionSummary groups={reactionGroups} disabled={Boolean(requestLogin) || reactionPending || likePending} onReact={(choice) => void submitReaction(choice)} />
+      {requestLogin ? <div className="event-actions event-actions--guest"><button type="button" className="secondary-button compact" onClick={requestLogin}>Log in to interact</button></div> : <div className="event-actions" aria-label="Note actions">
+        <button type="button" className="action" aria-label="Reply to note" title="Reply" aria-expanded={replyOpen} onClick={() => { setReplyOpen((open) => !open); setQuoteOpen(false); setZapOpen(false); }} disabled={Boolean(busy)}><ActionIcon name="reply" /><span className="action-label">Reply</span></button>
+        <div className="menu-anchor">
+          <button ref={repostButtonRef} type="button" className={`action${reposted ? " is-active" : ""}`} aria-label="Repost or quote note" title="Repost or quote" aria-haspopup="menu" aria-expanded={repostMenuOpen} onClick={() => setRepostMenuOpen((open) => !open)} disabled={Boolean(busy)}><ActionIcon name="repost" /><span className="action-label">{reposted ? "Reposted" : "Repost"}</span></button>
+          {repostMenuOpen && <div ref={repostRef} className="popup-menu popup-menu--up" role="menu" aria-label="Repost options" onKeyDown={handleMenuKeys}>
+            <button type="button" role="menuitem" autoFocus aria-label="Repost note" disabled={reposted} onClick={() => { setRepostMenuOpen(false); void run("repost", () => repostNote(event, writeRelays, pool)); }}><ActionIcon name="repost" />{reposted ? "Reposted" : "Repost"}</button>
+            <button type="button" role="menuitem" aria-label="Quote note" onClick={() => { setRepostMenuOpen(false); setQuoteOpen((open) => !open); setReplyOpen(false); setZapOpen(false); }}><ActionIcon name="quote" />Quote</button>
+          </div>}
+        </div>
+        <button type="button" className={`action action--like${likedByMe ? " is-active" : ""}`} aria-label="Like note" title={likedByMe ? "Liked" : "Like"} aria-pressed={likedByMe} onClick={submitLike} disabled={likePending || likedByMe}><ActionIcon name="like" filled={likedByMe} /><span className="action-label">{likedByMe ? "Liked" : "Like"}</span></button>
+        <button ref={reactButtonRef} type="button" className={`action${myReaction ? " is-active" : ""}`} aria-label="Choose a reaction" title={myReaction ? `You reacted ${myReaction.label}` : "React with an emoji"} aria-haspopup="dialog" aria-expanded={reactionOpen} aria-busy={reactionPending} onClick={() => { if (!reactionPending) setReactionOpen((open) => !open); }}>{myReaction ? <ReactionGlyph choice={myReaction.choice} /> : <ActionIcon name="react" />}<span className="action-label">{reactionPending ? "Reacting…" : "React"}</span></button>
         <button
           type="button"
+          className={`action action--zap${zappedAmount ? " is-active" : ""}`}
           aria-label={zappedAmount ? `Zap note, ${zappedAmount.toLocaleString()} sats${zapPending ? " pending" : " sent"}` : "Zap note"}
           aria-describedby={zapHintId}
+          title="Zap"
           onClick={activateDefaultZap}
           onKeyDown={handleZapKeyDown}
           onContextMenu={(contextEvent) => { contextEvent.preventDefault(); if (!zapPendingRef.current) { guardFollowUpZapEvents(); openCustomZap(); } }}
@@ -340,14 +436,15 @@ export function EventCard({ event, readRelays, writeRelays, blossomServers, pool
           onPointerCancel={cancelLongPress}
           onPointerLeave={(pointerEvent) => { if (pointerEvent.pointerType === "touch") cancelLongPress(); }}
           disabled={zapPending}
-        ><ActionIcon name="zap" />{zappedAmount ? `${zappedAmount.toLocaleString()} sats` : "Zap"}</button>
+        ><ActionIcon name="zap" /><span className={zappedAmount ? "action-amount" : "action-label"}>{zappedAmount ? `${zappedAmount.toLocaleString()} sats` : "Zap"}</span></button>
         <span className="sr-only" id={zapHintId}>Tap to zap {zapPreferences.amount.toLocaleString()} sats. Long-press, right-click, or press Shift+Enter for a custom zap.</span>
-        <button type="button" aria-label={bookmarked ? "Remove bookmark" : "Bookmark note"} aria-pressed={bookmarked} onClick={() => bookmarks.toggle(event.id, readRelays[0])} disabled={bookmarkPending}><ActionIcon name="bookmark" filled={bookmarked} />{bookmarkPending ? "Saving…" : bookmarked ? "Saved" : "Save"}</button>
+        <button type="button" className={`action${bookmarked ? " is-active" : ""}`} aria-label={bookmarked ? "Remove bookmark" : "Bookmark note"} title={bookmarked ? "Saved" : "Save"} aria-pressed={bookmarked} onClick={() => bookmarks.toggle(event.id, readRelays[0])} disabled={bookmarkPending}><ActionIcon name="bookmark" filled={bookmarked} /><span className="action-label">{bookmarkPending ? "Saving…" : bookmarked ? "Saved" : "Save"}</span></button>
       </div>}
+      {reactionOpen && reactButtonRef.current && <ReactionPicker anchor={reactButtonRef.current} onPick={(choice) => void submitReaction(choice)} onClose={closeReactions} />}
       {replyOpen && <div className="action-panel reply-panel">
         <label htmlFor={`reply-${event.id}`}>Reply to {profile.name}</label>
         <EnhancedTextarea id={`reply-${event.id}`} value={reply} mentions={replyMentions} maxLength={2_800} rows={3} placeholder="Write a reply…" onChange={setReply} disabled={busy === "reply"} blossomServers={blossomServers} relayHints={readRelays} onMentionSelected={(mention) => setReplyMentions((current) => [...current.filter(({ pubkey }) => pubkey !== mention.pubkey), mention])} onUploadingChange={setReplyUploading} />
-        <button className="primary-button compact" type="button" onClick={submitReply} disabled={busy === "reply" || replyUploading || !reply.trim()}>{busy === "reply" ? "Publishing…" : replyUploading ? "Uploading image…" : "Publish reply"}</button>
+        <div className="action-panel-footer"><button className="secondary-button compact" type="button" onClick={() => setReplyOpen(false)}>Cancel</button><button className="primary-button compact" type="button" onClick={submitReply} disabled={busy === "reply" || replyUploading || !reply.trim()}>{busy === "reply" ? "Publishing…" : replyUploading ? "Uploading image…" : "Publish reply"}</button></div>
       </div>}
       {quoteOpen && <div className="action-panel quote-panel"><Composer writeRelays={writeRelays} readRelays={readRelays} blossomServers={blossomServers} pool={pool} quote={{ event, relayHint: readRelays[0] }} onPublished={onPublished} onComplete={() => { setQuoteOpen(false); setMessage("Quote published."); }} onCancel={() => setQuoteOpen(false)} /></div>}
       {zapOpen && <div className="action-panel zap-panel">

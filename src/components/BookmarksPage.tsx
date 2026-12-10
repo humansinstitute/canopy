@@ -78,7 +78,7 @@ export function BookmarksPage({ pubkey, view, onViewChange, ...cardProps }: Shar
   }, [pubkey, cardProps.readRelays, cardProps.mock]);
 
   return <>
-    <div className="bookmarks-heading"><p className="eyebrow">Saved and spotted</p><h1>Bookmarks</h1><p>Your list and recent signals from people you follow.</p></div>
+    <div className="bookmarks-heading"><h1>Bookmarks</h1><p className="page-meta">Saved and spotted</p><p>Your list and recent signals from people you follow.</p></div>
     <div className="bookmark-tabs" role="tablist" aria-label="Bookmark views">
       <button role="tab" aria-selected={view === "bookmarks"} onClick={() => onViewChange("bookmarks")}>Personal</button>
       <button role="tab" aria-selected={view === "highlights"} onClick={() => onViewChange("highlights")}>Highlights</button>

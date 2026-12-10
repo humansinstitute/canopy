@@ -82,13 +82,12 @@ export function Composer({ writeRelays, readRelays = [], pool, blossomServers, q
 
   return (
     <section className="composer" aria-labelledby={`${composerId}-title`}>
-      <label id={`${composerId}-title`} htmlFor={composerId}>{quote ? "Add your take" : "What’s moving?"}</label>
+      <label id={`${composerId}-title`} htmlFor={composerId} className={quote ? undefined : "is-visually-hidden"}>{quote ? "Add your take" : "What’s moving?"}</label>
       {quote && <QuotePreview quote={quote} onCancel={onCancel} />}
-      <EnhancedTextarea id={composerId} value={content} mentions={mentions} maxLength={2_800} rows={3} placeholder={quote ? "Add a comment (optional)…" : "Share a note with Nostr…"} onChange={setContent} disabled={busy} blossomServers={blossomServers} relayHints={readRelays} onMentionSelected={(mention) => setMentions((current) => [...current.filter(({ pubkey }) => pubkey !== mention.pubkey), mention])} onUploadingChange={setPasting} />
-      <div className="composer-tools">
+      <EnhancedTextarea id={composerId} value={content} mentions={mentions} maxLength={2_800} rows={3} placeholder={quote ? "Add a comment (optional)…" : "Share a note with Nostr…"} onChange={setContent} disabled={busy} blossomServers={blossomServers} relayHints={readRelays} onMentionSelected={(mention) => setMentions((current) => [...current.filter(({ pubkey }) => pubkey !== mention.pubkey), mention])} onUploadingChange={setPasting} toolbarExtras={<span className="composer-tools">
         <label className="upload-button">{uploading ? "Uploading…" : "Add images"}<input type="file" accept="image/*" multiple disabled={uploading || images.length >= 4} onChange={(event) => { void addImages(event.target.files); event.currentTarget.value = ""; }} /></label>
         <span>{images.length}/4</span>
-      </div>
+      </span>} />
       {images.length > 0 && <div className="upload-list">{images.map((image) => <div key={image.url}><span>{image.name}</span><button type="button" aria-label={`Remove ${image.name}`} onClick={() => setImages((current) => current.filter(({ url }) => url !== image.url))}>×</button></div>)}</div>}
       <div className="composer-footer">
         <span className={remaining < 100 ? "count is-low" : "count"}>{remaining}</span>

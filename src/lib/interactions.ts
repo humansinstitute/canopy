@@ -1,5 +1,6 @@
 import { publishUntilAccepted } from "./relay-publish";
-import { NoteFactory, ReactionFactory, ShareFactory, ZapRequestFactory } from "applesauce-common/factories";
+import { NoteFactory, ShareFactory, ZapRequestFactory } from "applesauce-common/factories";
+import { reactToNote } from "./reactions";
 import { getAccountProvider } from "./session";
 import type { NostrProvider } from "../types";
 import type { RelayPool } from "applesauce-relay";
@@ -45,8 +46,9 @@ export function validateZapAmount(sats: number): number {
   return sats;
 }
 
-export function likeNote(event: NostrEvent, relays: string[], pool: PublishPool): Promise<InteractionSummary> {
-  return publishFactory(ReactionFactory.like(event), relays, pool);
+/** A NIP-25 "+" like, with the same relay and author hints as other reactions. */
+export function likeNote(event: NostrEvent, relays: string[], pool: PublishPool, relayHint?: string): Promise<InteractionSummary> {
+  return reactToNote(event, { kind: "unicode", content: "+" }, relays, pool, relayHint);
 }
 
 export function repostNote(event: NostrEvent, relays: string[], pool: PublishPool): Promise<InteractionSummary> {

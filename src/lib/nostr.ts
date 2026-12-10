@@ -7,6 +7,7 @@ import type { AddressPointer, EventPointer } from "nostr-tools/nip19";
 import { verifyEvent } from "nostr-tools/pure";
 import { Observable, Subscription, concat, distinctUntilChanged, lastValueFrom, map, of, switchMap, timer, toArray } from "rxjs";
 import { uniqueRelays } from "./relays";
+import { ReactionLoader } from "./reaction-loader";
 
 export const eventStore = new EventStore();
 export const relayPool = new RelayPool();
@@ -434,3 +435,73 @@ export function seedDemoEvents(events: NostrEvent[]): void {
   events.forEach((event) => eventStore.add(event));
 }
 
+
+/** Live kind 7 reactions to one note from the shared store; pair with requestReactions to fetch them from relays. */
+export function subscribeReactions(eventId: string, onEvents: (events: NostrEvent[]) => void): Subscription {
+  return eventStore.model(TimelineModel, { kinds: [7], "#e": [eventId] }).subscribe((events) => onEvents(events as NostrEvent[]));
+}
+
+/** One shared loader keeps visible notes' reactions live and backfilled per relay set (see reaction-loader.ts). */
+export const reactionLoader = new ReactionLoader((mode, relays, { kinds, "#e": ids, limit, since }) => {
+  const filter = { kinds, "#e": ids, ...(limit ? { limit } : {}), ...(since ? { since } : {}) };
+  return mode === "live"
+    ? relayPool.subscription(relays, filter, { reconnect: Infinity, resubscribe: true }).pipe(onlyEvents(), mapEventsToStore(eventStore))
+    : relayPool.request(relays, filter, { timeout: 6_000, reconnect: 1 }).pipe(onlyEvents(), mapEventsToStore(eventStore));
+});
+
+/** Registers a visible note with the reaction loader; returns the unregister function. */
+export function watchReactions(eventId: string, readRelays: string[], connectRelays = true): () => void {
+  return connectRelays ? reactionLoader.watch(eventId, readRelays) : () => undefined;
+}
+
+/** The newest kind 10030 emoji list for an account and the kind 30030 sets it references. */
+export function subscribeEmojiLibrary(
+  pubkey: string,
+  readRelays: string[],
+  onChange: (list: NostrEvent | undefined, sets: NostrEvent[]) => void,
+  getSetPointers: (list: NostrEvent | undefined) => { kind: number; pubkey: string; identifier: string }[],
+  connectRelays = true,
+): Subscription {
+  const subscription = new Subscription();
+  let list: NostrEvent | undefined;
+  let sets: NostrEvent[] = [];
+  let setsSubscription: Subscription | undefined;
+  const emit = () => onChange(list, sets);
+  subscription.add(eventStore.model(TimelineModel, { kinds: [10030], authors: [pubkey] }).subscribe((events) => {
+    const newest = (events as NostrEvent[])[0];
+    if (newest?.id === list?.id) return;
+    list = newest;
+    setsSubscription?.unsubscribe();
+    const pointers = getSetPointers(list);
+    if (!pointers.length) { sets = []; emit(); return; }
+    const authors = [...new Set(pointers.map((pointer) => pointer.pubkey))];
+    const identifiers = [...new Set(pointers.map((pointer) => pointer.identifier))];
+    setsSubscription = new Subscription();
+    setsSubscription.add(eventStore.model(TimelineModel, { kinds: [30030], authors, "#d": identifiers }).subscribe((found) => { sets = found as NostrEvent[]; emit(); }));
+    if (connectRelays && readRelays.length) {
+      setsSubscription.add(relayPool.request(readRelays, { kinds: [30030], authors, "#d": identifiers, limit: 40 }, { timeout: 6_000, reconnect: 1 })
+        .pipe(onlyEvents(), mapEventsToStore(eventStore)).subscribe({ error: () => undefined }));
+    }
+    emit();
+  }));
+  if (connectRelays && readRelays.length) {
+    subscription.add(relayPool.request(readRelays, { kinds: [10030], authors: [pubkey], limit: 1 }, { timeout: 6_000, reconnect: 1 })
+      .pipe(onlyEvents(), mapEventsToStore(eventStore)).subscribe({ error: () => undefined }));
+  }
+  subscription.add(() => setsSubscription?.unsubscribe());
+  return subscription;
+}
+
+/** Public "p" entries of the account's newest NIP-51 kind 10000 mute list. Encrypted private entries are not read. */
+export function subscribeMutedPubkeys(pubkey: string, readRelays: string[], onMuted: (muted: Set<string>) => void, connectRelays = true): Subscription {
+  const subscription = new Subscription();
+  subscription.add(eventStore.model(TimelineModel, { kinds: [10000], authors: [pubkey] }).subscribe((events) => {
+    const newest = (events as NostrEvent[])[0];
+    onMuted(new Set(newest ? newest.tags.filter((tag) => tag[0] === "p" && /^[0-9a-f]{64}$/i.test(tag[1] ?? "")).map((tag) => tag[1]!.toLowerCase()) : []));
+  }));
+  if (connectRelays && readRelays.length) {
+    subscription.add(relayPool.request(readRelays, { kinds: [10000], authors: [pubkey], limit: 1 }, { timeout: 6_000, reconnect: 1 })
+      .pipe(onlyEvents(), mapEventsToStore(eventStore)).subscribe({ error: () => undefined }));
+  }
+  return subscription;
+}

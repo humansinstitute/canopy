@@ -76,7 +76,7 @@ export function ProfilePage({ pubkey, viewerPubkey, contacts, readRelays, writeR
       <div className="profile-heading">
         <button className="back-button" type="button" onClick={onBack} aria-label="Back from profile">←</button>
         <Avatar pubkey={pubkey} />
-        <div className="profile-heading-copy"><p className="eyebrow">Profile</p><h1>{profile.name}</h1><p>{compactPubkey(pubkey)}</p></div>
+        <div className="profile-heading-copy"><h1>{profile.name}</h1><p>{compactPubkey(pubkey)}</p></div>
         <div className="profile-heading-actions">
           {viewerPubkey && contacts && pubkey !== viewerPubkey && <button className={`follow-button ${following ? "is-following" : ""}`} type="button" onClick={toggleFollow} disabled={followPending} aria-pressed={following}>{followPending ? (following ? "Following…" : "Unfollowing…") : following ? "Following" : "Follow"}</button>}
           <button className="profile-share-button" type="button" onClick={() => setSharing(true)} aria-label={`Share ${profile.name}'s profile`}><span aria-hidden="true">⌁</span> Share</button>

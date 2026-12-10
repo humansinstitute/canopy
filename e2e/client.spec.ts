@@ -478,7 +478,8 @@ test("mocked window.nostr covers following feed, names, notification threads and
   await firstNote.getByRole("button", { name: "Publish reply" }).click();
   await expect(firstNote.getByText("Reply published.")).toBeVisible();
   expect(signedTemplates.findLast((template) => template.kind === 1)?.content).toContain("https://blossom.example/mock-image.png");
-  await firstNote.getByRole("button", { name: "Repost note" }).click();
+  await firstNote.getByRole("button", { name: "Repost or quote note" }).click();
+  await firstNote.getByRole("menuitem", { name: "Repost note" }).click();
   await expect(firstNote.getByText("Repost published.")).toBeVisible();
   await firstNote.getByRole("button", { name: "Zap note" }).click();
   await expect(firstNote.getByText("Zapped 21 sats.")).toBeVisible();
@@ -748,13 +749,15 @@ test("mocked window.nostr covers following feed, names, notification threads and
   expect(mentionReply.tags.filter(([name, value]) => name === "p" && value === authorPubkey)).toHaveLength(1);
   expect(mentionReply.tags.some(([name, value]) => name === "e" && value === root.id)).toBe(true);
 
-  await compositionCard.getByRole("button", { name: "Quote note" }).click();
+  await compositionCard.getByRole("button", { name: "Repost or quote note" }).click();
+  await compositionCard.getByRole("menuitem", { name: "Quote note" }).click();
   await expect(compositionCard.getByLabel("Quoting Alice Canopy")).toContainText("A quiet corner of the web.");
   await expect(compositionCard.getByRole("button", { name: "Emoji" })).toBeVisible();
   await expect(compositionCard.getByRole("button", { name: "GIF", exact: true })).toBeVisible();
   await compositionCard.getByRole("button", { name: "Cancel quote" }).click();
   await expect(compositionCard.getByLabel("Quoting Alice Canopy")).toHaveCount(0);
-  await compositionCard.getByRole("button", { name: "Quote note" }).click();
+  await compositionCard.getByRole("button", { name: "Repost or quote note" }).click();
+  await compositionCard.getByRole("menuitem", { name: "Quote note" }).click();
   await compositionCard.getByRole("textbox", { name: "Add a comment (optional)…" }).fill("Worth sharing");
   const quoteButton = compositionCard.getByRole("button", { name: "Publish quote" });
   await quoteButton.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });

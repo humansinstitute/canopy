@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NostrEvent } from "./types";
 import { forgetLogin, getAccountProvider, setSessionAccount, getNostrProvider, hasRememberedLogin, rememberLogin, requestLogin, watchNostrProvider } from "./lib/session";
 import { DEFAULT_RELAYS, getRelayPlan, uniqueRelays, type RelayPlan } from "./lib/relays";
-import { addLocalEvent, eventStore, fetchLatestContactList, fetchProfileServiceEvents, getReferencedEvent, relayPool, seedDemoEvents, startNostrStreams, subscribeFollowingFeed, subscribeTimeline, type FollowingFeedState, type NetworkState } from "./lib/nostr";
+import { addLocalEvent, eventStore, fetchLatestContactList, fetchProfileServiceEvents, getReferencedEvent, reactionLoader, relayPool, seedDemoEvents, startNostrStreams, subscribeFollowingFeed, subscribeMutedPubkeys, subscribeTimeline, type FollowingFeedState, type NetworkState } from "./lib/nostr";
 import { notificationsFrom, unreadCount } from "./lib/notifications";
 import { compactPubkey } from "./lib/content";
 import { EventCard } from "./components/EventCard";
@@ -22,6 +22,8 @@ import { NStackPanel } from "./components/NStackPanel";
 import { SearchPage } from "./components/SearchPage";
 import { BookmarkProvider } from "./components/BookmarkProvider";
 import { BookmarksPage } from "./components/BookmarksPage";
+import { ReactionProvider } from "./components/Reactions";
+import { DisplaySettings } from "./components/DisplaySettings";
 import { clearSavedSettings, loadSavedSettings, profileNetworkSettings, type NetworkSettings } from "./lib/settings";
 import { clearNwcConnection, loadNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "./lib/nwc";
 import { indexSeenEvent } from "./lib/local-search";
@@ -35,17 +37,25 @@ import { canonicalRoute, eventRoute, formatRoute, parseRoute, profileRoute, type
 type LoginState = "checking" | "ready" | "missing" | "connecting" | "error";
 type HistoryState = { canopy?: boolean; canopyBack?: boolean; returnPath?: string; scrollY?: number; eventTarget?: ThreadNavigationTarget };
 
+function BuildIdentity() {
+  return <p className="build-identity">Canopy {__CANOPY_BUILD__.version} (build {__CANOPY_BUILD__.commit})</p>;
+}
+
+function BrandMark({ size = "small" }: { size?: "small" | "large" }) {
+  return size === "large"
+    ? <img className="brand-icon brand-icon--large" src="/brand/voxel/canopy-icon-192.png" width="96" height="96" alt="" />
+    : <img className="brand-icon" src="/brand/voxel/canopy-icon-48.png" width="28" height="28" alt="" />;
+}
+
 function Welcome({ state, message, onConnect }: { state: LoginState; message?: string; onConnect(): void }) {
   const available = state !== "missing";
   return (
     <main className="welcome-shell">
-      <div className="ambient ambient-one" /><div className="ambient ambient-two" />
       <section className="welcome-card">
-        <div className="brand-mark" aria-hidden="true"><i /><i /><i /></div>
-        <p className="eyebrow">A calmer Nostr client</p>
+        <BrandMark size="large" />
         <h1>Find your signal.</h1>
-        <p className="welcome-copy">A quick, image-first feed made for NBrowser and your favourite NIP-07 extension.</p>
-        <div className="privacy-promise"><span>◇</span><p><strong>Your keys stay yours.</strong><br />Canopy asks your signer for a public key and signed events. It never sees, accepts or stores your private key.</p></div>
+        <p className="welcome-copy">A calm, quick Nostr client for NBrowser and your favourite NIP-07 extension.</p>
+        <div className="privacy-promise"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><p><strong>Your keys stay yours.</strong> Canopy asks your signer for a public key and signed events. It never sees, accepts or stores your private key.</p></div>
         {available ? (
           <button className="primary-button" onClick={onConnect} disabled={state === "checking" || state === "connecting"}>
             {state === "connecting" ? "Waiting for signer…" : state === "checking" ? "Checking browser…" : "Continue with Nostr"}
@@ -54,15 +64,15 @@ function Welcome({ state, message, onConnect }: { state: LoginState; message?: s
           <div className="guidance" role="status"><strong>No signer found</strong><p>Open Canopy in NBrowser from an approved app origin, or install and unlock a NIP-07 browser extension. Canopy will detect it automatically; no reload is needed.</p></div>
         )}
         {message && <p className="login-error" role="alert">{message}</p>}
-        <p className="microcopy">No account form. No password. No nsec.</p>
+        <p className="microcopy">No account form, password or nsec.</p>
       </section>
     </main>
   );
 }
 
-function AccountIntro({ pubkey }: { pubkey: string }) {
+function AccountIntro({ pubkey, followCount }: { pubkey: string; followCount: number }) {
   const profile = useProfile(pubkey);
-  return <div><p className="eyebrow">Hello, {profile.name}</p><h1>Your feed</h1></div>;
+  return <div><h1>Your feed</h1><p className="page-meta">{followCount ? `Notes from the ${followCount.toLocaleString()} ${followCount === 1 ? "person" : "people"} ${profile.name} follows` : `Signed in as ${profile.name}`}</p></div>;
 }
 
 function HeaderAccount({ pubkey, onClick }: { pubkey: string; onClick(): void }) {
@@ -70,7 +80,8 @@ function HeaderAccount({ pubkey, onClick }: { pubkey: string; onClick(): void })
   return <button className="header-account" type="button" onClick={onClick} aria-label={`Open account options for ${profile.name}`}><Avatar pubkey={pubkey} /></button>;
 }
 
-function NavIcon({ name }: { name: "home" | "search" | "bookmark" | "activity" }) {
+function NavIcon({ name }: { name: "home" | "search" | "bookmark" | "activity" | "post" }) {
+  if (name === "post") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
   if (name === "home") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8" /><path d="M5 10v10h14V10M9 20v-6h6v6" /></svg>;
   if (name === "search") return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>;
   if (name === "bookmark") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z" /></svg>;
@@ -91,7 +102,8 @@ export default function App() {
   const [network, setNetwork] = useState<NetworkState>("connecting");
   const [route, setRoute] = useState<CanopyRoute>(() => parseRoute(window.location.pathname));
   const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem("canopy.notificationSeenAt") || 0));
-  const [modal, setModal] = useState<"post" | "account" | "profile" | "settings" | "nstack">();
+  const [modal, setModal] = useState<"post" | "account" | "profile" | "settings" | "nstack" | "display">();
+  const [muted, setMuted] = useState<Set<string>>(() => new Set());
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -245,13 +257,23 @@ export default function App() {
     }
   }, [pubkey, relays, refreshRevision]);
 
+  useEffect(() => { if (relays) reactionLoader.refresh(); }, [relays]);
+
   useEffect(() => {
     if (!pubkey || !relays) return;
     const subscription = subscribeFollowingFeed(pubkey, relays.read, setFeedState, !window.__CANOPY_MOCK__);
     return () => subscription.unsubscribe();
   }, [pubkey, relays, refreshRevision]);
 
-  const notifications = useMemo(() => pubkey ? notificationsFrom(events, pubkey) : [], [events, pubkey]);
+  useEffect(() => {
+    setMuted(new Set());
+    if (!pubkey || !relays) return;
+    const subscription = subscribeMutedPubkeys(pubkey, relays.read, setMuted, !window.__CANOPY_MOCK__);
+    return () => subscription.unsubscribe();
+  }, [pubkey, relays]);
+
+  const notifications = useMemo(() => pubkey ? notificationsFrom(events, pubkey).filter((item) => !muted.has(item.event.pubkey)) : [], [events, pubkey, muted]);
+  const feedEvents = useMemo(() => feedState.events.filter((event) => !muted.has(event.pubkey)), [feedState.events, muted]);
   const unread = unreadCount(notifications, seenAt);
 
   async function connect() {
@@ -361,6 +383,7 @@ export default function App() {
     setRefreshing(true);
     setNetwork("connecting");
     setRefreshRevision((revision) => revision + 1);
+    reactionLoader.refresh();
     window.setTimeout(() => setRefreshing(false), 700);
   }
 
@@ -389,11 +412,11 @@ export default function App() {
   if (!pubkey || !relays || !provider || !contactController) {
     if (route.kind !== "profile" && route.kind !== "event" && route.kind !== "not-found") return <Welcome state={loginState} message={loginMessage} onConnect={connect} />;
     const publicProps = { readRelays: publicReadRelays, writeRelays: [], blossomServers: [], pool: publishPool, onPublished: addLocalEvent, onOpenProfile: openProfile, onOpenThread: openThread, zapPreferences: DEFAULT_ZAP_PREFERENCES, mock: Boolean(window.__CANOPY_MOCK__), onBack: returnFromDetail };
-    return <GuestAccess.Provider value={() => setModal("account")}>
-      <div className="app-shell">
+    return <ReactionProvider readRelays={publicReadRelays} connectRelays={!window.__CANOPY_MOCK__}><GuestAccess.Provider value={() => setModal("account")}>
+      <div className="app-shell app-shell--guest">
         <header className="topbar">
-          <button className="wordmark" type="button" onClick={goHomeTop} aria-label="Canopy home, scroll to top"><div className="mini-mark"><i /><i /><i /></div>Canopy</button>
-          <button className="header-account" type="button" onClick={() => setModal("account")} aria-label="Open account options"><div className="avatar" aria-hidden="true">◇</div></button>
+          <button className="wordmark" type="button" onClick={goHomeTop} aria-label="Canopy home, scroll to top"><BrandMark />Canopy</button>
+          <button className="header-account" type="button" onClick={() => setModal("account")} aria-label="Open account options"><div className="avatar avatar--guest" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg></div></button>
         </header>
         <main className="main-column">
           {route.kind === "profile" ? <ProfilePage {...publicProps} pubkey={route.pubkey} />
@@ -405,9 +428,12 @@ export default function App() {
           <button type="button" onClick={() => void connect()} disabled={loginState === "checking" || loginState === "connecting"}>{loginState === "connecting" ? "Waiting for signer…" : "Continue with Nostr"}</button>
           {loginState === "missing" && <p role="status">No signer found. Open Canopy in NBrowser or install and unlock a NIP-07 extension, then try again.</p>}
           {loginMessage && <p role="alert">{loginMessage}</p>}
+          <button type="button" className="menu-row" onClick={() => setModal("display")}>Text and display <span aria-hidden="true">›</span></button>
+          <BuildIdentity />
         </div></Modal>}
+        {modal === "display" && <Modal title="Text and display" onClose={() => setModal(undefined)}><DisplaySettings /></Modal>}
       </div>
-    </GuestAccess.Provider>;
+    </GuestAccess.Provider></ReactionProvider>;
   }
   const invoicePayer = nwcConnection ? async (invoice: string) => {
     if (window.__CANOPY_MOCK__) {
@@ -420,17 +446,19 @@ export default function App() {
   } : undefined;
 
   return (
+    <ReactionProvider viewer={pubkey} readRelays={relays.read} connectRelays={!window.__CANOPY_MOCK__}>
     <BookmarkProvider pubkey={pubkey} readRelays={relays.read} writeRelays={relays.write} pool={publishPool} mock={Boolean(window.__CANOPY_MOCK__)}>
     <div className="app-shell" onTouchStart={startPull} onTouchMove={movePull} onTouchEnd={endPull}>
       <header className="topbar">
-        <button className="wordmark" type="button" onClick={goHomeTop} aria-label="Canopy home, scroll to top"><div className="mini-mark"><i /><i /><i /></div>Canopy</button>
+        <button className="wordmark" type="button" onClick={goHomeTop} aria-label="Canopy home, scroll to top"><BrandMark />Canopy</button>
         <div className="topbar-actions">
-          <div className={`network-pill network-pill--${network}`}><i />{network === "online" ? `${relays.read.length} relays` : network}</div>
+          <div className={`network-pill network-pill--${network}`} role="status" title={`${relays.read.length} read relays, ${relays.write.length} write relays`}><i aria-hidden="true" />{network === "online" ? `${relays.read.length} relays` : network}</div>
           <SettingsSync key={pubkey} pubkey={pubkey} onConnect={() => setModal("nstack")} onAccountChanged={signOut} onRestored={() => {
             const restored = loadSavedSettings(pubkey) ?? profileDefaults;
             if (restored) { setRelays(restored.relays); setBlossomServers(restored.blossomServers); }
             setNwcConnection(loadNwcConnection(pubkey)); setZapPreferences(loadZapPreferences(pubkey));
           }} />
+          <button className="display-shortcut" type="button" onClick={() => setModal("display")} aria-label="Text and display" title="Text and display"><span aria-hidden="true">Aa</span></button>
           {route.kind === "feed" && <button className={`feed-refresh-button ${refreshing ? "is-refreshing" : ""}`} type="button" onClick={refreshFeed} disabled={refreshing} aria-label={refreshing ? "Refreshing feed" : "Refresh feed"} title="Refresh feed">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5" /><path d="M18.2 15.5a7 7 0 1 1 .4-6.4L20 11" /></svg>
           </button>}
@@ -441,9 +469,9 @@ export default function App() {
       <main className="main-column">
         {route.kind === "feed" || route.kind === "root" ? (
           <>
-            <div className="page-intro"><AccountIntro pubkey={pubkey} /></div>
+            <div className="page-intro"><AccountIntro pubkey={pubkey} followCount={feedState.followCount} /></div>
             <section className="feed" aria-label="Notes from people you follow">
-              {feedState.events.length ? feedState.events.map((event) => <EventCard event={event} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} key={event.id} />)
+              {feedEvents.length ? feedEvents.map((event) => <EventCard event={event} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} key={event.id} />)
                 : feedState.status === "loading" ? <div className="empty-state"><span>◌</span><h2>Loading your follows</h2><p>Canopy is finding your contact list before opening the feed.</p></div>
                 : <div className="empty-state"><span>◌</span><h2>No followed notes yet</h2><p>Your contact list is empty, unavailable, or the people you follow have no recent notes on these relays. Canopy will not substitute a global feed.</p></div>}
             </section>
@@ -453,25 +481,34 @@ export default function App() {
         ) : route.kind === "saved" ? (
           <BookmarksPage view={route.view} onViewChange={(view) => navigate({ kind: "saved", view })} pubkey={pubkey} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} />
         ) : route.kind === "activity" ? (
-          <><div className="page-intro"><div><p className="eyebrow">Recent activity</p><h1>Notifications</h1></div></div><Notifications items={notifications} onOpenThread={openThread} /></>
+          <><div className="page-intro"><div><h1>Notifications</h1><p className="page-meta">Recent activity</p></div></div><Notifications items={notifications} onOpenThread={openThread} /></>
         ) : route.kind === "event" ? <ThreadView target={route.target} readRelays={uniqueRelays([...route.target.relayHints, ...relays.read])} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} onBack={returnFromDetail} />
           : route.kind === "profile" ? <ProfilePage pubkey={route.pubkey} viewerPubkey={pubkey} contacts={contactController} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} onBack={returnFromDetail} />
           : <div className="empty-state not-found-state"><span>?</span><h1>Page not found</h1><p>{route.kind === "not-found" ? route.reason : "Canopy could not open this address."}</p><button className="primary-button compact" type="button" onClick={() => navigate({ kind: "feed" }, true)}>Go to Feed</button></div>}
       </main>
       <nav className="bottom-nav" aria-label="Primary navigation">
-        <button className={route.kind === "feed" ? "active" : ""} onClick={() => navigate({ kind: "feed" })}><NavIcon name="home" />Home</button>
-        <button className={route.kind === "search" ? "active" : ""} onClick={() => navigate({ kind: "search" })}><NavIcon name="search" />Search</button>
-        <button className="post-nav-button" aria-label="Create post" onClick={() => setModal("post")}><span>＋</span>Post</button>
-        <button className={route.kind === "saved" ? "active" : ""} onClick={() => navigate({ kind: "saved", view: "bookmarks" })}><NavIcon name="bookmark" />Bookmarks</button>
-        <button className={`activity-nav-button ${route.kind === "activity" ? "active" : ""}`} onClick={() => navigate({ kind: "activity" })}><span className="bell"><NavIcon name="activity" />{unread > 0 && <b>{unread > 9 ? "9+" : unread}</b>}</span>Activity</button>
+        <button className={route.kind === "feed" ? "active" : ""} aria-current={route.kind === "feed" ? "page" : undefined} onClick={() => navigate({ kind: "feed" })}><NavIcon name="home" /><span>Home</span></button>
+        <button className={route.kind === "search" ? "active" : ""} aria-current={route.kind === "search" ? "page" : undefined} onClick={() => navigate({ kind: "search" })}><NavIcon name="search" /><span>Search</span></button>
+        <button className="post-nav-button" aria-label="Create post" onClick={() => setModal("post")}><NavIcon name="post" /><span>Post</span></button>
+        <button className={route.kind === "saved" ? "active" : ""} aria-current={route.kind === "saved" ? "page" : undefined} onClick={() => navigate({ kind: "saved", view: "bookmarks" })}><NavIcon name="bookmark" /><span>Bookmarks</span></button>
+        <button className={`activity-nav-button ${route.kind === "activity" ? "active" : ""}`} aria-current={route.kind === "activity" ? "page" : undefined} aria-label={unread > 0 ? `Activity, ${unread} unread` : undefined} onClick={() => navigate({ kind: "activity" })}><span className="bell"><NavIcon name="activity" />{unread > 0 && <b aria-hidden="true">{unread > 9 ? "9+" : unread}</b>}</span><span>Activity</span></button>
       </nav>
       {modal === "post" && <Modal title="Create a post" onClose={() => setModal(undefined)}><Composer writeRelays={relays.write} readRelays={relays.read} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onComplete={() => setModal(undefined)} /></Modal>}
-      {modal === "account" && <Modal title="Your account" onClose={() => setModal(undefined)}><div className="account-menu"><div className="account-summary"><Avatar pubkey={pubkey} /><div><strong>{compactPubkey(pubkey)}</strong><span>Your keys remain in NBrowser.</span></div></div><button type="button" onClick={() => { setModal(undefined); openProfile(pubkey); }}>View my profile <span>→</span></button><button type="button" onClick={() => setModal("profile")}>Edit profile <span>→</span></button><button type="button" onClick={() => setModal("nstack")}>NStack connection <span>→</span></button><button type="button" onClick={() => setModal("settings")}>Settings <span>→</span></button><button type="button" onClick={signOut}>Sign out <span>→</span></button></div></Modal>}
+      {modal === "account" && <Modal title="Your account" onClose={() => setModal(undefined)}><div className="account-menu"><div className="account-summary"><Avatar pubkey={pubkey} /><div><strong>{compactPubkey(pubkey)}</strong><span>Your keys remain in your signer.</span></div></div>
+        <button type="button" className="menu-row" onClick={() => { setModal(undefined); openProfile(pubkey); }}>View my profile <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row" onClick={() => setModal("profile")}>Edit profile <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row" onClick={() => setModal("display")}>Text and display <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row" onClick={() => setModal("settings")}>Settings <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row" onClick={() => setModal("nstack")}>NStack connection <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row menu-row--quiet" onClick={signOut}>Sign out <span aria-hidden="true">›</span></button>
+        <BuildIdentity /></div></Modal>}
+      {modal === "display" && <Modal title="Text and display" onClose={() => setModal(undefined)}><DisplaySettings /></Modal>}
       {modal === "profile" && <Modal title="Edit profile" onClose={() => setModal(undefined)}><ProfileEditor pubkey={pubkey} sign={provider.signEvent.bind(provider)} pool={publishPool} readRelays={relays.read} writeRelays={relays.write} connectRelays={!window.__CANOPY_MOCK__} onPublished={addLocalEvent} /></Modal>}
       {modal === "settings" && profileDefaults && <Modal title="Settings" onClose={() => setModal(undefined)}><SettingsPanel key={pubkey} settings={{ relays, blossomServers }} profileDefaults={profileDefaults} zapPreferences={zapPreferences} nwcConnection={nwcConnection} onSaveNwc={(connectionUri) => { setNwcConnection(saveNwcConnection(pubkey, connectionUri)); }} onRemoveNwc={() => { clearNwcConnection(pubkey); setNwcConnection(undefined); }} onSaveZapPreferences={(preferences) => setZapPreferences(saveZapPreferences(pubkey, preferences))} onSaveAll={(settings, zap, nwc) => { changeSettings(pubkey, { network: { read: settings.relays.read, write: settings.relays.write, blossom: settings.blossomServers }, zap, ...(nwc ? { nwc } : {}) }); setRelays(settings.relays); setBlossomServers(settings.blossomServers); setZapPreferences(zap); if (nwc) setNwcConnection(nwc); }} onReset={() => { clearSavedSettings(pubkey); setRelays(profileDefaults.relays); setBlossomServers(profileDefaults.blossomServers); }} /><BlossomListEditor localServers={blossomServers} key={pubkey} pubkey={pubkey} readRelays={relays.read} writeRelays={relays.write} pool={publishPool} onPublished={(event) => { addLocalEvent(event); const next = profileNetworkSettings([event], profileDefaults.relays); setProfileDefaults((current) => ({ ...(current ?? next), blossomServers: next.blossomServers })); if (!loadSavedSettings(pubkey)) setBlossomServers(next.blossomServers); }} /></Modal>}
       {modal === "nstack" && <Modal title="Connect an NStack" onClose={() => setModal(undefined)}><NStackPanel pubkey={pubkey} /></Modal>}
     </div>
     </BookmarkProvider>
+    </ReactionProvider>
   );
 }
 

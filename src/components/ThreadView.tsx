@@ -119,7 +119,7 @@ export function ThreadView({ target, readRelays, writeRelays, blossomServers, po
   return <>
     <div className="thread-heading">
       <button className="back-button" type="button" onClick={onBack} aria-label="Back from thread">←</button>
-      <div><p className="eyebrow">Conversation</p><h1>Message thread</h1></div>
+      <div><h1>Message thread</h1><p className="page-meta">Conversation</p></div>
     </div>
     <div className="thread-overview" aria-live="polite">
       <div><strong>{position}</strong><span>{tree.nodes.size} {tree.nodes.size === 1 ? "note" : "notes"} · {tree.replyCount} {tree.replyCount === 1 ? "reply" : "replies"}</span></div>

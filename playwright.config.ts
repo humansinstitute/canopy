@@ -11,6 +11,7 @@ export default defineConfig({
   use: { baseURL: liveBaseUrl || localBaseUrl, trace: "retain-on-failure" },
   webServer: liveBaseUrl ? undefined : {
     command: `PORT=${localPort} node server.mjs`,
+    env: { ...process.env, PORT: String(localPort), ...(process.env.CANOPY_DIST_DIR ? { CANOPY_DIST_DIR: process.env.CANOPY_DIST_DIR } : {}) } as Record<string, string>,
     url: localBaseUrl,
     reuseExistingServer: false,
   },
@@ -18,6 +19,7 @@ export default defineConfig({
     { name: "video-chromium", testMatch: "video.spec.ts", use: { ...devices["Desktop Chrome"] } },
     { name: "video-webkit", testMatch: "video.spec.ts", use: { ...devices["Desktop Safari"] } },
     { name: "mobile-chromium", testMatch: ["client.spec.ts", "settings-sync.spec.ts", "guest.spec.ts", "signer-startup.spec.ts", "relay-publish.spec.ts", "blossom-list.spec.ts"], use: { ...devices["iPhone 13"] } },
+    { name: "design-chromium", testMatch: ["design.spec.ts", "reactions.spec.ts"], use: { ...devices["Desktop Chrome"] } },
     { name: "desktop-webkit", testMatch: "desktop-refresh.spec.ts", use: { ...devices["Desktop Safari"] } },
   ],
 });

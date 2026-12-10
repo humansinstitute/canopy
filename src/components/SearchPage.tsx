@@ -53,7 +53,7 @@ export function CacheStatus({ status, onRefresh }: { status: FollowingCacheStatu
         : "Refreshing profile details…"
       : status.pendingForce ? "Finishing current refresh…" : undefined;
   return <section className="cache-status" aria-labelledby="cache-status-title">
-    <div className="cache-status-heading"><div><p className="eyebrow">Public identity cache</p><h2 id="cache-status-title">Following cache</h2></div><button className="secondary-button compact" type="button" onClick={onRefresh} disabled={busy}>{busy ? "Refreshing…" : "Refresh now"}</button></div>
+    <div className="cache-status-heading"><div><h2 id="cache-status-title">Following cache</h2><p className="page-meta">Public identity cache</p></div><button className="secondary-button compact" type="button" onClick={onRefresh} disabled={busy}>{busy ? "Refreshing…" : "Refresh now"}</button></div>
     <dl>
       <div><dt>Following list</dt><dd>{successLabel(status.followingSyncedAt)}</dd></div>
       <div><dt>Profile details</dt><dd>{successLabel(status.profilesRefreshedAt)}</dd></div>
@@ -116,7 +116,7 @@ export function SearchPage({ readRelays, mock, onOpenProfile, onOpenThread, reso
   }
 
   return <>
-    <div className="search-heading"><p className="eyebrow">On this device</p><h1>Search Canopy</h1><p>People and the latest {(21_256).toLocaleString()} notes Canopy has encountered.</p></div>
+    <div className="search-heading"><h1>Search Canopy</h1><p className="page-meta">On this device</p><p>People and the latest {(21_256).toLocaleString()} notes Canopy has encountered.</p></div>
     {cacheStatus && onRefreshCache && <CacheStatus status={cacheStatus} onRefresh={onRefreshCache} />}
     <form className="local-search-box" onSubmit={submit}><span aria-hidden="true">⌕</span><input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setResolveMessage(undefined); }} placeholder="Search names, npubs or post text" aria-label="Search local people and posts" autoFocus />{exactIdentity.kind !== "none" && <button type="submit" disabled={resolving}>{resolving ? "Resolving…" : "Open identity"}</button>}</form>
     {resolveMessage && <p className="identity-resolve-message" role={exactIdentity.kind === "invalid" ? "alert" : "status"}>{resolveMessage}</p>}

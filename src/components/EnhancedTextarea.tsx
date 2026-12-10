@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { commonsGifSearchUrl, findEmojiQuery, insertMediaUrl, mentionReference, parseCommonsGifs, searchEmoji, type CommonsGif, type MentionQuery, type SelectedMention } from "../lib/composer";
 import { uploadImage } from "../lib/blossom";
 import { searchLocalIndex, type LocalPerson } from "../lib/local-search";
@@ -17,9 +17,11 @@ interface EnhancedTextareaProps {
   mentions?: SelectedMention[];
   onMentionSelected?(mention: SelectedMention): void;
   onUploadingChange?(uploading: boolean): void;
+  /** Extra controls shown in the same toolbar row as Emoji and GIF (for example, image upload). */
+  toolbarExtras?: ReactNode;
 }
 
-export function EnhancedTextarea({ id, value, onChange, placeholder, rows = 3, maxLength = 2_800, disabled = false, blossomServers, relayHints = [], mentions, onMentionSelected, onUploadingChange }: EnhancedTextareaProps) {
+export function EnhancedTextarea({ id, value, onChange, placeholder, rows = 3, maxLength = 2_800, disabled = false, blossomServers, relayHints = [], mentions, onMentionSelected, onUploadingChange, toolbarExtras }: EnhancedTextareaProps) {
   const editor = useRef<HTMLDivElement>(null);
   const selectedMentions = useRef<SelectedMention[]>(mentions ?? []);
   const savedSelection = useRef<[number, number]>([0, 0]);
@@ -260,6 +262,7 @@ export function EnhancedTextarea({ id, value, onChange, placeholder, rows = 3, m
     <div className="expression-tools" aria-label="Add to your message">
       <button type="button" disabled={disabled || pasteBusy} aria-expanded={panel === "emoji"} aria-controls={`${id}-emoji-panel`} onClick={() => setPanel((current) => current === "emoji" ? undefined : "emoji")}><span aria-hidden="true">☺</span> Emoji</button>
       <button type="button" disabled={disabled || pasteBusy} aria-expanded={panel === "gif"} aria-controls={`${id}-gif-panel`} onClick={() => setPanel((current) => current === "gif" ? undefined : "gif")}><span className="gif-badge" aria-hidden="true">GIF</span> GIF</button>
+      {toolbarExtras}
     </div>
     {pasteMessage && <p className="paste-upload-message" role="status">{pasteMessage}</p>}
     {panel === "emoji" && <section className="expression-panel emoji-panel" id={`${id}-emoji-panel`} aria-label="Emoji library">
