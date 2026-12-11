@@ -1,7 +1,8 @@
 repository: https://github.com/humansinstitute/canopy
-release_source: https://github.com/humansinstitute/canopy/releases/download/v0.3.0/canopy-0.3.0.apk
+release_source: https://github.com/humansinstitute/canopy/releases/download/v0.3.1/canopy-0.3.1.apk
 icon: ./android/icon.png
 name: Canopy
+license: MIT
 summary: Native Kotlin Nostr client with Amber signing
 description: |
   Canopy brings a reactive Nostr feed with an easy Show replies switch,

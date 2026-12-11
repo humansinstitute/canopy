@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { DEFAULT_DISPLAY, SPACINGS, TEXT_SIZES, TYPEFACES, saveDisplay, useDisplayPreferences, type DisplayPreferences } from "../lib/display";
 
+const THEMES = [{ id: "dark", label: "Dark" }, { id: "light", label: "Light" }] as const;
+
 function Choice<T extends string>({ legend, name, options, value, onChange }: {
   legend: string;
   name: string;
@@ -27,6 +29,7 @@ export function DisplaySettings() {
   }
   return <div className="display-settings">
     <p className="settings-copy">Saved in this browser for every account. Changes apply straight away. Serif changes note text only.</p>
+    <Choice legend="Appearance" name="appearance" options={THEMES} value={preferences.theme} onChange={(theme) => update({ theme })} />
     <Choice legend="Text size" name="text-size" options={TEXT_SIZES} value={preferences.size} onChange={(size) => update({ size })} />
     <Choice legend="Line spacing" name="line-spacing" options={SPACINGS} value={preferences.spacing} onChange={(spacing) => update({ spacing })} />
     <Choice legend="Typeface" name="typeface" options={TYPEFACES} value={preferences.typeface} onChange={(typeface) => update({ typeface })} />

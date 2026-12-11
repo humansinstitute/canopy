@@ -32,6 +32,7 @@
   --accent-bg: #241f45;
   --accent-fg: #c6bbff;
   --link: #c6bbff;
+  --on-attn: #1a0d07;
   --attn: #fe7141;
   --warn: #ff9f7a;
   --warn-bg: #3d2016;
@@ -72,6 +73,37 @@
   accent-color: var(--primary);
   caret-color: var(--lilac);
   scrollbar-color: var(--border-strong) transparent;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5fb;
+  --surface: #ffffff;
+  --raised: #fbfaff;
+  --raised-hover: #efebfa;
+  --fill: #ece8f7;
+  --fg: #19172b;
+  --fg-2: #38354e;
+  --muted: #57536d;
+  --faint: #6b6482;
+  --border: #ded8ed;
+  --border-strong: #9c91b4;
+  --primary: #5940b5;
+  --lilac: #6043ad;
+  --accent-bg: #eee7ff;
+  --accent-fg: #50369a;
+  --attn: #c14a20;
+  --warn: #8e3517;
+  --warn-bg: #ffede4;
+  --ok: #286448;
+  --risk: #982e35;
+  --risk-bg: #fde9eb;
+  --primary-hover: #493298;
+  --link: #50369a;
+  --focus: #6043ad;
+  --ok-bg: #e3f3e9;
+  --on-attn: #ffffff;
+  --shadow: 0 0.75rem 2rem rgb(41 29 75 / 0.18);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -241,7 +273,7 @@ label { display: grid; gap: var(--s1); font-size: 0.875rem; font-weight: 500; co
 .bottom-nav .post-nav-button { color: var(--fg); min-width: 44px; margin: 0 max(11px, var(--s2)); }
 .bottom-nav .post-nav-button svg { width: 2.25rem; height: 2.25rem; padding: 0.4375rem; border-radius: var(--r-pill); background: var(--primary); stroke: var(--on-primary); stroke-width: 2.2; }
 .bell { position: relative; display: grid; }
-.bell b { position: absolute; top: -0.375rem; right: -0.625rem; min-width: 1.125rem; height: 1.125rem; padding: 0 0.25rem; display: grid; place-items: center; border-radius: var(--r-pill); background: var(--attn); color: #1a0d07; font-size: 12px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--surface); }
+.bell b { position: absolute; top: -0.375rem; right: -0.625rem; min-width: 1.125rem; height: 1.125rem; padding: 0 0.25rem; display: grid; place-items: center; border-radius: var(--r-pill); background: var(--attn); color: var(--on-attn); font-size: 12px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--surface); }
 @media (max-width: 340px) { .bottom-nav > button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
 :root[data-text-size="large"] .bottom-nav > button > span:last-child,
 :root[data-text-size="largest"] .bottom-nav > button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

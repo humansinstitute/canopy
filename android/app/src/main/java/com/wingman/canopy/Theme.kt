@@ -25,34 +25,97 @@ import org.json.JSONObject
  * Canopy's website tokens (src/styles.css): navy neutrals, the Ambulando kit's violet primary and lilac emphasis,
  * and orange only for attention (unread badge, zaps, warnings).
  */
-object Palette {
-    val bg = Color(0xff0a0f1e)
-    val surface = Color(0xff0f162a)
-    val raised = Color(0xff151d35)
-    val raisedHover = Color(0xff1a2340)
-    val fill = Color(0xff1c2545)
-    val fg = Color(0xfff2f4fa)
-    val fg2 = Color(0xffccd2e3)
-    val muted = Color(0xff929bb8)
-    val faint = Color(0xff5b6585)
-    val border = Color(0xff212a49)
-    val borderStrong = Color(0xff313c63)
-    val primary = Color(0xff6e56cf)
-    val onPrimary = Color.White
-    val lilac = Color(0xffcdabfe)
-    val accentBg = Color(0xff241f45)
-    val accentFg = Color(0xffc6bbff)
-    val attn = Color(0xfffe7141)
-    val warn = Color(0xffff9f7a)
-    val warnBg = Color(0xff3d2016)
-    val ok = Color(0xffa4d1b5)
-    val risk = Color(0xfffca59d)
-    val riskBg = Color(0xff411710)
-}
+class CanopyColors(
+    val bg: Color,
+    val surface: Color,
+    val raised: Color,
+    val raisedHover: Color,
+    val fill: Color,
+    val fg: Color,
+    val fg2: Color,
+    val muted: Color,
+    val faint: Color,
+    val border: Color,
+    val borderStrong: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val lilac: Color,
+    val accentBg: Color,
+    val accentFg: Color,
+    val attn: Color,
+    val warn: Color,
+    val warnBg: Color,
+    val ok: Color,
+    val risk: Color,
+    val riskBg: Color,
+    val onAttn: Color,
+)
 
-val Accent = Palette.accentFg
-val Muted = Palette.muted
-val Background = Palette.bg
+private val DarkPalette = CanopyColors(
+    bg = Color(0xff0a0f1e),
+    surface = Color(0xff0f162a),
+    raised = Color(0xff151d35),
+    raisedHover = Color(0xff1a2340),
+    fill = Color(0xff1c2545),
+    fg = Color(0xfff2f4fa),
+    fg2 = Color(0xffccd2e3),
+    muted = Color(0xff929bb8),
+    faint = Color(0xff5b6585),
+    border = Color(0xff212a49),
+    borderStrong = Color(0xff313c63),
+    primary = Color(0xff6e56cf),
+    onPrimary = Color.White,
+    lilac = Color(0xffcdabfe),
+    accentBg = Color(0xff241f45),
+    accentFg = Color(0xffc6bbff),
+    attn = Color(0xfffe7141),
+    warn = Color(0xffff9f7a),
+    warnBg = Color(0xff3d2016),
+    ok = Color(0xffa4d1b5),
+    risk = Color(0xfffca59d),
+    riskBg = Color(0xff411710),
+    onAttn = Color(0xff1a0d07),
+)
+
+private val LightPalette = CanopyColors(
+    bg = Color(0xfff6f5fb),
+    surface = Color(0xffffffff),
+    raised = Color(0xfffbfaff),
+    raisedHover = Color(0xffefebfa),
+    fill = Color(0xffece8f7),
+    fg = Color(0xff19172b),
+    fg2 = Color(0xff38354e),
+    muted = Color(0xff57536d),
+    faint = Color(0xff6b6482),
+    border = Color(0xffded8ed),
+    borderStrong = Color(0xff9c91b4),
+    primary = Color(0xff5940b5),
+    onPrimary = Color.White,
+    lilac = Color(0xff6043ad),
+    accentBg = Color(0xffeee7ff),
+    accentFg = Color(0xff50369a),
+    attn = Color(0xffc14a20),
+    warn = Color(0xff8e3517),
+    warnBg = Color(0xffffede4),
+    ok = Color(0xff286448),
+    risk = Color(0xff982e35),
+    riskBg = Color(0xfffde9eb),
+    onAttn = Color(0xffffffff),
+)
+
+private val LocalPalette = staticCompositionLocalOf { DarkPalette }
+
+val Palette: CanopyColors
+    @Composable @ReadOnlyComposable get() = LocalPalette.current
+
+val Accent: Color
+    @Composable @ReadOnlyComposable get() = Palette.accentFg
+
+val Muted: Color
+    @Composable @ReadOnlyComposable get() = Palette.muted
+
+val Background: Color
+    @Composable @ReadOnlyComposable get() = Palette.bg
 
 private fun geist(weight: Int, mono: Boolean = false) =
     Font(
@@ -70,12 +133,13 @@ data class DisplayPreferences(
     val size: String = "default",
     val spacing: String = "default",
     val typeface: String = "geist",
+    val theme: String = "dark",
 ) {
     val px get() = TEXT_SIZES.find { it.first == size }?.third ?: 16
     val leading get() = SPACINGS.find { it.first == spacing }?.third?.first ?: 1.55f
     val space get() = SPACINGS.find { it.first == spacing }?.third?.second ?: 1f
 
-    fun json() = JSONObject().put("size", size).put("spacing", spacing).put("typeface", typeface).toString()
+    fun json() = JSONObject().put("size", size).put("spacing", spacing).put("typeface", typeface).put("theme", theme).toString()
 
     companion object {
         val TEXT_SIZES = listOf(
@@ -91,6 +155,7 @@ data class DisplayPreferences(
             Triple("relaxed", "Relaxed", 1.72f to 1.15f),
         )
         /** Interface chrome stays sans; Serif changes only reading text (notes, quotes, highlights). */
+        val THEMES = listOf("dark" to "Dark", "light" to "Light")
         val TYPEFACES = listOf("geist" to "Geist", "system" to "System", "serif" to "Serif")
 
         fun parse(text: String): DisplayPreferences = runCatching {
@@ -99,6 +164,7 @@ data class DisplayPreferences(
                 j.optString("size").takeIf { v -> TEXT_SIZES.any { it.first == v } } ?: "default",
                 j.optString("spacing").takeIf { v -> SPACINGS.any { it.first == v } } ?: "default",
                 j.optString("typeface").takeIf { v -> TYPEFACES.any { it.first == v } } ?: "geist",
+                if (j.optString("theme") == "light") "light" else "dark",
             )
         }.getOrDefault(DisplayPreferences())
     }
@@ -152,39 +218,41 @@ private fun typography(d: DisplayPreferences): Typography {
 
 @Composable
 fun CanopyTheme(display: DisplayPreferences = DisplayPreferences(), content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
+    val palette = if (display.theme == "light") LightPalette else DarkPalette
+    val defaults = if (display.theme == "light") lightColorScheme() else darkColorScheme()
+    val scheme = defaults.copy(
         // Text actions, links and focus use the light lilac; filled buttons use the saturated violet (filledButton).
-        primary = Palette.accentFg,
-        onPrimary = Palette.bg,
-        primaryContainer = Palette.accentBg,
-        onPrimaryContainer = Palette.accentFg,
-        secondary = Palette.lilac,
-        onSecondary = Palette.bg,
-        secondaryContainer = Palette.accentBg,
-        onSecondaryContainer = Palette.accentFg,
-        tertiary = Palette.attn,
-        onTertiary = Color(0xff1a0d07),
-        background = Palette.bg,
-        onBackground = Palette.fg,
-        surface = Palette.surface,
-        onSurface = Palette.fg,
-        surfaceVariant = Palette.fill,
-        onSurfaceVariant = Palette.fg2,
+        primary = palette.accentFg,
+        onPrimary = palette.bg,
+        primaryContainer = palette.accentBg,
+        onPrimaryContainer = palette.accentFg,
+        secondary = palette.lilac,
+        onSecondary = palette.bg,
+        secondaryContainer = palette.accentBg,
+        onSecondaryContainer = palette.accentFg,
+        tertiary = palette.attn,
+        onTertiary = palette.onAttn,
+        background = palette.bg,
+        onBackground = palette.fg,
+        surface = palette.surface,
+        onSurface = palette.fg,
+        surfaceVariant = palette.fill,
+        onSurfaceVariant = palette.fg2,
         surfaceTint = Color.Transparent,
-        surfaceContainerLowest = Palette.bg,
-        surfaceContainerLow = Palette.surface,
-        surfaceContainer = Palette.surface,
-        surfaceContainerHigh = Palette.raised,
-        surfaceContainerHighest = Palette.fill,
-        inverseSurface = Palette.fg,
-        inverseOnSurface = Palette.bg,
-        inversePrimary = Palette.primary,
-        outline = Palette.borderStrong,
-        outlineVariant = Palette.border,
-        error = Palette.risk,
-        onError = Palette.bg,
-        errorContainer = Palette.riskBg,
-        onErrorContainer = Palette.risk,
+        surfaceContainerLowest = palette.bg,
+        surfaceContainerLow = palette.surface,
+        surfaceContainer = palette.surface,
+        surfaceContainerHigh = palette.raised,
+        surfaceContainerHighest = palette.fill,
+        inverseSurface = palette.fg,
+        inverseOnSurface = palette.bg,
+        inversePrimary = palette.primary,
+        outline = palette.borderStrong,
+        outlineVariant = palette.border,
+        error = palette.risk,
+        onError = palette.bg,
+        errorContainer = palette.riskBg,
+        onErrorContainer = palette.risk,
         scrim = Color(0xcc05080f),
     )
     val shapes = Shapes(
@@ -194,7 +262,7 @@ fun CanopyTheme(display: DisplayPreferences = DisplayPreferences(), content: @Co
         large = RoundedCornerShape(12.dp),
         extraLarge = RoundedCornerShape(16.dp),
     )
-    CompositionLocalProvider(LocalDisplay provides display) {
+    CompositionLocalProvider(LocalDisplay provides display, LocalPalette provides palette) {
         MaterialTheme(colorScheme = scheme, typography = typography(display), shapes = shapes, content = content)
     }
 }

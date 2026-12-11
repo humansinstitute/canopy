@@ -268,6 +268,9 @@ test("typography controls persist and keep layouts clean at both extremes", asyn
   await page.getByRole("button", { name: /Open account options/ }).click();
   await page.getByRole("button", { name: "Text and display" }).click();
   const dialog = page.getByRole("dialog", { name: "Text and display" });
+  await expect(dialog.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await dialog.getByRole("radio", { name: "Light" }).check();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await dialog.getByRole("radio", { name: "Largest" }).check();
   await dialog.getByRole("radio", { name: "Relaxed" }).check();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("20px");
@@ -276,6 +279,7 @@ test("typography controls persist and keep layouts clean at both extremes", asyn
   await page.reload();
   await page.getByTestId("event-card").first().waitFor();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("20px");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await shot(page, "type-largest-320-feed");
   await expectClean(page, "largest feed at 320");
   await page.getByTestId("event-card").first().getByRole("button", { name: "Choose a reaction" }).click();
@@ -285,6 +289,8 @@ test("typography controls persist and keep layouts clean at both extremes", asyn
 
   await page.getByRole("button", { name: /Open account options/ }).click();
   await page.getByRole("button", { name: "Text and display" }).click();
+  await page.getByRole("dialog", { name: "Text and display" }).getByRole("radio", { name: "Dark" }).check();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.getByRole("dialog", { name: "Text and display" }).getByRole("radio", { name: "Smallest" }).check();
   await page.getByRole("dialog", { name: "Text and display" }).getByRole("radio", { name: "Compact" }).check();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("14px");

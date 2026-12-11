@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -383,7 +384,7 @@ private data class NoteAction(
     val label: String,
     val icon: ImageVector,
     val description: String,
-    val tint: Color = Palette.fg2,
+    val tint: Color = Color.Unspecified,
     val enabled: Boolean = true,
     val pressed: Boolean? = null,
     val longClick: (() -> Unit)? = null,
@@ -459,9 +460,9 @@ private fun ActionButton(a: NoteAction, labelled: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        Icon(a.icon, null, Modifier.size(20.dp), tint = if (a.enabled || a.pressed == true) a.tint else Palette.faint)
+        Icon(a.icon, null, Modifier.size(20.dp), tint = if (a.enabled || a.pressed == true) a.tint.takeOrElse { Palette.fg2 } else Palette.faint)
         if (labelled)
-            Text(a.label, style = MaterialTheme.typography.labelMedium, color = if (a.tint == Palette.attn) Palette.warn else a.tint, maxLines = 1)
+            Text(a.label, style = MaterialTheme.typography.labelMedium, color = if (a.tint == Palette.attn) Palette.warn else a.tint.takeOrElse { Palette.fg2 }, maxLines = 1)
     }
 }
 
@@ -698,7 +699,7 @@ fun RichText(
             val p = pointer(raw)
             if (p != null || safeHttps(raw)) {
                 pushLink(
-                    LinkAnnotation.Clickable(raw, TextLinkStyles(style = SpanStyle(color = Palette.link()))) {
+                    LinkAnnotation.Clickable(raw, TextLinkStyles(style = SpanStyle(color = Palette.accentFg))) {
                         if (p?.kind == "profile") onProfile(p.key) else if (p != null) onEvent(p.key) else onExternal(raw)
                     }
                 )
@@ -715,5 +716,3 @@ fun RichText(
         }
     else Text(annotated, style = style, inlineContent = inline)
 }
-
-private fun Palette.link() = accentFg

@@ -284,7 +284,7 @@ private fun BottomNav(route: String, unread: Int, onNavigate: (String) -> Unit, 
                                         .clip(CircleShape).background(Palette.attn).padding(horizontal = 5.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(if (badge > 9) "9+" else badge.toString(), color = Color(0xff1a0d07), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
+                                    Text(if (badge > 9) "9+" else badge.toString(), color = Palette.onAttn, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
                                 }
                         }
                         if (labels)
@@ -589,6 +589,7 @@ fun DisplaySheet(model: CanopyModel, onClose: () -> Unit) {
         ) {
             Text("Text and display", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text("Saved on this device for every account. Changes apply straight away. Serif changes note text only.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            ChoiceGroup("Appearance", DisplayPreferences.THEMES, prefs.theme) { model.setDisplay(prefs.copy(theme = it)) }
             ChoiceGroup("Text size", DisplayPreferences.TEXT_SIZES.map { it.first to it.second }, prefs.size) { model.setDisplay(prefs.copy(size = it)) }
             ChoiceGroup("Line spacing", DisplayPreferences.SPACINGS.map { it.first to it.second }, prefs.spacing) { model.setDisplay(prefs.copy(spacing = it)) }
             ChoiceGroup("Typeface", DisplayPreferences.TYPEFACES, prefs.typeface) { model.setDisplay(prefs.copy(typeface = it)) }

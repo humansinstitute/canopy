@@ -36,18 +36,20 @@ export type Spacing = (typeof SPACINGS)[number]["id"];
 export type Typeface = (typeof TYPEFACES)[number]["id"];
 
 export interface DisplayPreferences {
+  theme: "dark" | "light";
   size: TextSize;
   spacing: Spacing;
   typeface: Typeface;
 }
 
-export const DEFAULT_DISPLAY: DisplayPreferences = { size: "default", spacing: "default", typeface: "geist" };
+export const DEFAULT_DISPLAY: DisplayPreferences = { theme: "dark", size: "default", spacing: "default", typeface: "geist" };
 const STORAGE_KEY = "canopy.display.v1";
 const listeners = new Set<(preferences: DisplayPreferences) => void>();
 
 export function normalizeDisplay(value: unknown): DisplayPreferences {
   const input = (value && typeof value === "object" ? value : {}) as Partial<Record<keyof DisplayPreferences, unknown>>;
   return {
+    theme: input.theme === "light" ? "light" : "dark",
     size: TEXT_SIZES.some(({ id }) => id === input.size) ? input.size as TextSize : DEFAULT_DISPLAY.size,
     spacing: SPACINGS.some(({ id }) => id === input.spacing) ? input.spacing as Spacing : DEFAULT_DISPLAY.spacing,
     typeface: TYPEFACES.some(({ id }) => id === input.typeface) ? input.typeface as Typeface : DEFAULT_DISPLAY.typeface,
@@ -68,6 +70,9 @@ export function applyDisplay(preferences: DisplayPreferences, root: HTMLElement 
   root.style.setProperty("--space", String(spacing.space));
   root.style.setProperty("--sans", typeface.stack);
   root.style.setProperty("--reading", typeface.reading);
+  root.dataset.theme = preferences.theme;
+  root.ownerDocument.querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", preferences.theme === "light" ? "#f6f5fb" : "#0a0f1e");
   root.dataset.textSize = size.id;
   root.dataset.spacing = spacing.id;
 }

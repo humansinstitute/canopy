@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+Choose Light or Dark under **Text and display → Appearance**. Canopy remembers the choice on this device. Web and Android source are available on GitHub under the MIT License.
+
 ## 0.3.0
 
 Show replies switch above the home feed: turn it off to hide NIP-10 replies (marked, positional or to unknown notes) while keeping root posts and quotes. The choice is saved on this device for every account; replies stay in threads, profiles, search and activity. New look matching the website: deep navy with violet and restrained orange, bundled Geist and Geist Mono, a voxel Canopy launcher icon, and a bottom bar with an inline Post button. Text and display controls (text size, line spacing, Geist/System/Serif reading text) are saved on this device; touch targets stay at least 44dp at every size. Richer NIP-25 reactions: like, the standard dislike, any single emoji (flags, skin tones and joined sequences) and NIP-30 custom emoji from your kind 10030 list and its kind 30030 sets. Reaction counts and your own reactions come from relay data and refresh live; custom emoji images load only over HTTPS with a text fallback. Content warnings are covered until revealed, and accounts in your public NIP-51 mute list stay out of the feed and activity. App identity, signing certificate, account data, Amber signing, wallet, cache and Blossom list behaviour are unchanged.

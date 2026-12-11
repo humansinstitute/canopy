@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -53,6 +55,12 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val display by model.display.collectAsStateWithLifecycle()
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = display.theme == "light"
+                    isAppearanceLightNavigationBars = display.theme == "light"
+                }
+            }
             CanopyTheme(display) { CanopyApp(model, links) { links.value = null } }
         }
     }
