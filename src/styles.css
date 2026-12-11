@@ -225,6 +225,7 @@ label { display: grid; gap: var(--s1); font-size: 0.875rem; font-weight: 500; co
 .settings-sync-icon { position: relative; display: grid; place-items: center; width: var(--target); height: var(--target); flex: none; padding: 0; border: 1px solid transparent; border-radius: var(--r-pill); background: transparent; color: var(--muted); }
 .settings-sync-icon:hover { background: var(--fill); }
 .settings-sync-icon img { width: 1.125rem; height: auto; opacity: 0.85; }
+:root[data-theme="light"] .settings-sync-icon img { filter: brightness(0); }
 .settings-sync-icon i { position: absolute; right: 0.4375rem; bottom: 0.4375rem; width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--bg); }
 .settings-sync-icon--synced { color: var(--ok); }
 .settings-sync-icon--attention { color: var(--attn); }
