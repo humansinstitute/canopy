@@ -99,14 +99,14 @@ class NativeMediaTest {
             ui.onNodeWithText("Enter fullscreen").assertIsDisplayed()
             ui.onNodeWithContentDescription("Close").performClick()
             ui.onNodeWithContentDescription("Compose note").performClick()
-            ui.onNodeWithText("Add image").performClick()
+            ui.onNodeWithContentDescription("Add image (0 of 4)").performClick()
             device.wait(Until.gone(By.pkg(BuildConfig.APPLICATION_ID).depth(0)), 10000)
             assertNotEquals(BuildConfig.APPLICATION_ID, device.currentPackageName)
             device.executeShellCommand(
                 "screencap -p /data/local/tmp/canopy-native-validation/native-image-picker.png"
             )
             device.pressBack()
-            ui.onNodeWithText("What’s moving?").assertIsDisplayed()
+            ui.onNodeWithText("New post").assertIsDisplayed()
             ui.onNodeWithContentDescription("Close").performClick()
         } finally {
             app.dependencies = original

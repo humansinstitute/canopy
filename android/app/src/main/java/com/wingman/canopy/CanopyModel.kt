@@ -33,6 +33,14 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     val initialized = MutableStateFlow(false)
     val draft = MutableStateFlow("")
     val seen = MutableStateFlow(0L)
+    /** Device-local reading preferences, shared by every account like the website's "Text and display". */
+    val display = MutableStateFlow(DisplayPreferences.parse(storage.get("device", "display")))
+    /** Device-local "Show replies" for the home feed; default on. Never published or synced. */
+    val showReplies = MutableStateFlow(storage.get("device", "showReplies", "true") != "false")
+    val recentReactions = MutableStateFlow(reactionsFromJson(storage.get("device", "recentReactions", "[]")))
+    /** Kind 7 reactions grouped by reacted note (NIP-25 last e tag), rebuilt after each store flush. */
+    val reactions = MutableStateFlow<Map<String, List<Event>>>(emptyMap())
+    val customEmoji = MutableStateFlow<List<CustomEmoji>>(emptyList())
     private var visible = false
     private var sessionJob: Job? = null
     private val subscriptions = mutableListOf<() -> Unit>()
@@ -41,6 +49,12 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     private var flushJob: Job? = null
     private var oldest: Long? = null
     private var accountGeneration = 0L
+    private val reactionWatch = mutableMapOf<String, Int>()
+    private val reactionFetched = mutableMapOf<String, Long>()
+    private var reactionLive: (() -> Unit)? = null
+    private var reactionLiveKey = ""
+    private var reactionJob: Job? = null
+    private var reactionRetry: Job? = null
 
     init {
         viewModelScope.launch {
@@ -55,6 +69,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             if (initialGeneration == accountGeneration) select(account.value)
             initialized.value = true
         }
+        viewModelScope.launch { events.combine(account) { _, _ -> }.collect { derive() } }
     }
 
     fun action(block: suspend () -> Unit) {
@@ -130,6 +145,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             sessionJob?.cancel()
             subscriptions.forEach { it() }
             subscriptions.clear()
+            closeReactionLive()
             transport.pause()
         }
     }
@@ -141,6 +157,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         subscriptions.clear()
         val network = settings.value
         transport.start((network.read + network.write).distinct())
+        refreshReactions()
         val key =
             account.value
                 ?: run {
@@ -151,7 +168,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             loading.value = true
             subscriptions +=
                 transport.subscribe(
-                    listOf(filter(listOf(0, 3, 10002, 10003, 10063), listOf(key))),
+                    listOf(filter(listOf(0, 3, 10000, 10002, 10003, 10030, 10063), listOf(key))),
                     ::ingest,
                     targets = settings.value.read.toSet(),
                 )
@@ -162,7 +179,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                     targets = settings.value.read.toSet(),
                 )
             delay(650)
-            val remote = fetch(listOf(filter(listOf(0, 3, 10002, 10003, 10063), listOf(key))))
+            val remote = fetch(listOf(filter(listOf(0, 3, 10000, 10002, 10003, 10030, 10063), listOf(key))))
             remote.forEach(::ingest)
             flush()
             if (storage.get(key, "network").isBlank()) {
@@ -171,6 +188,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 transport.configure((defaults.read + defaults.write).distinct())
             }
             subscribeFollowing(key)
+            loadEmojiSets(key)
             while (isActive) {
                 delay(60000)
                 val last = storage.get(key, "profilesAt", "0").toLongOrNull() ?: 0
@@ -283,10 +301,128 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 .sortedWith(compareByDescending<Event> { it.createdAt }.thenBy { it.id })
                 .let { sorted ->
                     var notes = 0
+                    var reactionCount = 0
                     var other = 0
-                    sorted.filter { if (it.kind == 1) ++notes <= 21256 else ++other <= 2744 }
+                    sorted.filter {
+                        when (it.kind) {
+                            1 -> ++notes <= EventCache.NOTES
+                            7 -> ++reactionCount <= EventCache.REACTIONS
+                            else -> ++other <= EventCache.OTHER
+                        }
+                    }
                 }
         cache.put(batch)
+    }
+
+    /** Rebuild indexes derived from the store: reactions per note and the account's custom emoji. */
+    private fun derive() {
+        val all = events.value
+        reactions.value = all.filter { it.kind == 7 }.groupBy { reactionTarget(it) ?: "" }
+        val key = account.value
+        customEmoji.value =
+            if (key == null) emptyList()
+            else latest(all, 10030, key).let { list -> emojiLibrary(list, all.filter { it.kind == 30030 }) }
+    }
+
+    /** Fetch the kind 30030 sets the account's kind 10030 emoji list references. */
+    private suspend fun loadEmojiSets(key: String) {
+        val wanted = emojiSetAddresses(latest(events.value, 10030, key))
+        if (wanted.isEmpty()) return
+        val filters = wanted.groupBy({ it.split(":")[1] }, { it.split(":", limit = 3)[2] }).map { (author, ids) ->
+            filter(listOf(30030), listOf(author), limit = 20, tag = "d" to ids)
+        }
+        fetch(filters).forEach(::ingest)
+        flush()
+    }
+
+    /** Register a visible note for live and backfilled reactions; returns its unregister function. */
+    fun watchReactions(id: String): () -> Unit {
+        if (!hexKey.matches(id)) return {}
+        reactionWatch[id] = (reactionWatch[id] ?: 0) + 1
+        scheduleReactions()
+        var released = false
+        return {
+            if (!released) {
+                released = true
+                val count = (reactionWatch[id] ?: 1) - 1
+                if (count > 0) reactionWatch[id] = count else reactionWatch.remove(id)
+                scheduleReactions()
+            }
+        }
+    }
+
+    /** Forget backfill times and reopen the live subscription (pull-to-refresh, reconnect, relay change). */
+    fun refreshReactions() {
+        reactionFetched.clear()
+        closeReactionLive()
+        scheduleReactions()
+    }
+
+    private fun closeReactionLive() {
+        reactionLive?.invoke()
+        reactionLive = null
+        reactionLiveKey = ""
+    }
+
+    private fun scheduleReactions(wait: Long = 250) {
+        if (reactionJob?.isActive == true) return
+        reactionJob = viewModelScope.launch {
+            delay(wait)
+            flushReactions()
+        }
+    }
+
+    private fun flushReactions() {
+        if (!visible) return
+        val ids = reactionWatch.keys.toList()
+        val targets = settings.value.read.toSet()
+        val relays = targets.sorted().joinToString(" ")
+        val liveIds = ids.takeLast(250).sorted()
+        val liveKey = relays + "|" + liveIds.joinToString(",")
+        if (liveKey != reactionLiveKey) {
+            closeReactionLive()
+            reactionLiveKey = liveKey
+            if (liveIds.isNotEmpty())
+                reactionLive =
+                    transport.subscribe(
+                        listOf(filter(listOf(7), tag = "e" to liveIds, limit = 250, since = now() - 5)),
+                        ::ingest,
+                        targets = targets,
+                    )
+        }
+        val time = System.currentTimeMillis()
+        val due = ids.filter { id ->
+            reactionFetched["$relays|$id"].let { it == null || time - it >= 120_000 }
+        }
+        due.chunked(50).forEach { chunk ->
+            chunk.forEach { reactionFetched["$relays|$it"] = time }
+            viewModelScope.launch {
+                val result = transport.fetchResult(
+                    listOf(filter(listOf(7), tag = "e" to chunk, limit = 500)),
+                    targets = targets,
+                )
+                result.events.forEach(::ingest)
+                if (result.completed.isEmpty()) {
+                    // No relay finished: forget these so a later pass retries them.
+                    chunk.forEach { reactionFetched.remove("$relays|$it") }
+                    if (reactionRetry?.isActive != true)
+                        reactionRetry = viewModelScope.launch {
+                            delay(15_000)
+                            scheduleReactions(0)
+                        }
+                }
+            }
+        }
+    }
+
+    fun setDisplay(value: DisplayPreferences) {
+        display.value = value
+        storage.put("device", "display", value.json())
+    }
+
+    fun setShowReplies(value: Boolean) {
+        showReplies.value = value
+        storage.put("device", "showReplies", value.toString())
     }
 
     fun profile(key: String): JSONObject = runCatching {
@@ -298,6 +434,10 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         profile(key).let {
             it.optString("display_name").ifBlank { it.optString("name").ifBlank { short(key) } }
         }
+
+    /** Public p entries of the account's NIP-51 kind 10000 mute list; read-only, never published. */
+    fun muted() =
+        account.value?.let { a -> latest(events.value, 10000, a)?.values("p")?.filter { hexKey.matches(it) }?.toSet() } ?: emptySet()
 
     fun followed() =
         account.value?.let { latest(events.value, 3, it)?.values("p")?.toSet() } ?: emptySet()
@@ -367,7 +507,9 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             }
         ingest(signed)
         flush()
-        message.value = "Published: $accepted of $total relays confirmed."
+        message.value =
+            if (accepted == 0) "Signed, but no relay confirmed it yet ($total tried). It may not be visible to others; retry when connected."
+            else "Published: $accepted of $total relays confirmed."
         return signed
     }
 
@@ -440,21 +582,20 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun like(e: Event) = action {
+    fun like(e: Event) = react(e, LIKE)
+
+    /** Publish a NIP-25 reaction; one per person per reaction, so an existing identical one is not repeated. */
+    fun react(e: Event, choice: ReactionChoice) = action {
         val key = account.value ?: error("Connect Amber first.")
-        if (
-            events.value.any {
-                it.kind == 7 && it.pubkey == key && e.id in it.values("e") && it.content == "+"
-            }
-        )
-            return@action
-        publish(
-            Event.template(
-                key,
-                7,
-                "+",
-                listOf(listOf("e", e.id), listOf("p", e.pubkey), listOf("k", e.kind.toString())),
-            )
+        val valid = validateReaction(choice)
+        val mine = reactions.value[e.id].orEmpty().filter { it.pubkey == key }
+        if (mine.any { r -> reactionChoiceOf(r)?.let(::reactionKey) == reactionKey(valid) }) return@action
+        publish(reactionTemplate(key, e, valid, settings.value.read.firstOrNull() ?: ""))
+        recentReactions.value = withRecent(recentReactions.value, valid)
+        storage.put(
+            "device",
+            "recentReactions",
+            jsonArray(recentReactions.value.map { reactionJson(it) }).toString(),
         )
     }
 

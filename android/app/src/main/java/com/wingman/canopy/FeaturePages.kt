@@ -49,19 +49,20 @@ fun SearchPage(model: CanopyModel, open: (Pointer) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Heading("Search Canopy", "On this device · public people and notes")
+            Heading("Search", "Public people and notes saved on this device")
             Field("Search names, npubs or post text", query, { query = it })
         }
         item {
             Text(
-                "${events.count { it.kind==0 }} profiles · ${events.count { it.kind==1 }} notes · ${model.cache.bytes()/1024} KB public cache",
+                "${events.count { it.kind==0 }} profiles, ${events.count { it.kind==1 }} notes, ${model.cache.bytes()/1024} KB public cache",
                 color = Muted,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         item {
-            OutlinedCard {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Following cache", style = MaterialTheme.typography.headlineMedium)
+            Panel {
+                Column {
+                    Text("Following cache", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "${model.followed().size} following. Profiles refresh every 24 hours while Canopy is active.",
                         color = Muted,
@@ -73,7 +74,7 @@ fun SearchPage(model: CanopyModel, open: (Pointer) -> Unit) {
             }
         }
         pointer(query)?.let { p ->
-            item { Button(onClick = { open(p) }) { Text("Open ${p.kind} from relays") } }
+            item { Button(colors = filledButton(), onClick = { open(p) }) { Text("Open ${p.kind} from relays") } }
         }
         if (query.contains("nsec", true))
             item {
@@ -82,7 +83,7 @@ fun SearchPage(model: CanopyModel, open: (Pointer) -> Unit) {
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-        item { Text("People", style = MaterialTheme.typography.headlineMedium) }
+        item { SectionTitle("People") }
         items(people, key = { it }) { person ->
             ListItem(
                 headlineContent = { Text(model.name(person)) },
@@ -92,12 +93,12 @@ fun SearchPage(model: CanopyModel, open: (Pointer) -> Unit) {
             )
         }
         if (people.isEmpty()) item { Text("No cached people match.", color = Muted) }
-        item { Text("Posts", style = MaterialTheme.typography.headlineMedium) }
+        item { SectionTitle("Posts") }
         items(posts, key = { it.id }) { post ->
-            OutlinedCard(Modifier.fillMaxWidth().clickable { open(Pointer("event", post.id)) }) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(model.name(post.pubkey), color = Accent)
-                    Text(post.content.take(220))
+            Panel(onClick = { open(Pointer("event", post.id)) }) {
+                Column {
+                    Text(model.name(post.pubkey), color = Accent, style = MaterialTheme.typography.titleSmall)
+                    Text(post.content.take(220), style = readingStyle())
                 }
             }
         }
@@ -123,7 +124,8 @@ fun ActivityPage(model: CanopyModel, open: (Pointer) -> Unit) {
     val events by model.events.collectAsStateWithLifecycle()
     val accountUi by model.account.collectAsStateWithLifecycle()
     val key = accountUi ?: return
-    val notifications = events.filter { notificationType(it, key) != null }
+    val muted = remember(events, key) { model.muted() }
+    val notifications = events.filter { notificationType(it, key) != null && it.pubkey !in muted }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 80.dp),
@@ -135,17 +137,36 @@ fun ActivityPage(model: CanopyModel, open: (Pointer) -> Unit) {
                 Empty("Nothing new yet", "Notifications from your active relays will appear here.")
             }
         items(notifications, key = { it.id }) { e ->
-            OutlinedCard(
-                Modifier.fillMaxWidth().clickable {
+            Panel(
+                onClick = {
                     val target = if (e.kind == 1) e.id else e.values("e").lastOrNull()
                     if (target != null) open(Pointer("event", target))
                     else open(Pointer("profile", e.pubkey))
                 }
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("${model.name(e.pubkey)} · ${notificationType(e,key)}", color = Accent)
-                    Text(e.content.take(200))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Avatar(model, e.pubkey, 36)
+                    Column(Modifier.weight(1f)) {
+                        Text(model.name(e.pubkey), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(
+                            when (notificationType(e, key)) {
+                                "Reaction" -> "reacted to your note"
+                                "Repost" -> "reposted your note"
+                                "Reply" -> "replied"
+                                else -> "mentioned you"
+                            },
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (e.kind == 7) {
+                        val choice = reactionChoiceOf(e)
+                        if (choice != null) ReactionGlyph(choice, 24)
+                        else Text(e.content.take(40), color = Palette.fg2, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
+                if (e.kind == 1)
+                    Text(e.content.take(200), style = readingStyle(), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }
@@ -156,7 +177,7 @@ fun SavedPage(
     model: CanopyModel,
     onProfile: (String) -> Unit,
     onEvent: (String) -> Unit,
-    onCompose: (Event, Boolean) -> Unit,
+    onCompose: (Event?, Boolean) -> Unit,
     onMedia: (String) -> Unit,
     onZap: (Event) -> Unit,
 ) {
@@ -183,9 +204,9 @@ fun SavedPage(
     ) {
         item {
             Heading("Bookmarks", "Saved and spotted")
-            PrimaryTabRow(tab) {
+            PrimaryTabRow(tab, containerColor = Background) {
                 listOf("Personal", "Highlights", "LookMarks").forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
                 }
             }
         }
@@ -227,13 +248,10 @@ fun SavedPage(
             }
             if (highlights.isEmpty()) item { Empty("No network highlights found") }
             items(highlights, key = { it.id }) { e ->
-                OutlinedCard {
-                    Column(
-                        Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Highlight by ${model.name(e.pubkey)}", color = Accent)
-                        Text(e.content, style = MaterialTheme.typography.headlineMedium)
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Highlight by ${model.name(e.pubkey)}", color = Accent, style = MaterialTheme.typography.titleSmall)
+                        Text(e.content, style = readingStyle().copy(fontSize = readingStyle().fontSize * 1.1f))
                         e.values("context").forEach { Text(it, color = Muted) }
                         e.values("comment").forEach { Text(it) }
                         e.values("e").firstOrNull()?.let { id ->
@@ -274,7 +292,7 @@ fun SavedPage(
             items(lookmarks.entries.toList(), key = { it.key }) { (id, signals) ->
                 Column {
                     Text(
-                        "👀 ${model.name(signals.first().pubkey)} · ${signals.size} network signals",
+                        "👀 ${signals.size} network ${if (signals.size == 1) "signal" else "signals"}, latest from ${model.name(signals.maxBy { it.createdAt }.pubkey)}",
                         Modifier.padding(8.dp),
                         color = Muted,
                     )
@@ -296,7 +314,7 @@ fun ProfilePage(
     key: String,
     onProfile: (String) -> Unit,
     onEvent: (String) -> Unit,
-    onCompose: (Event, Boolean) -> Unit,
+    onCompose: (Event?, Boolean) -> Unit,
     onMedia: (String) -> Unit,
     onShare: () -> Unit,
     onEdit: () -> Unit,
@@ -347,7 +365,7 @@ fun ProfilePage(
             FlowRow {
                 if (accountUi == key) TextButton(onClick = onEdit) { Text("Edit profile") }
                 else if (accountUi != null)
-                    Button(onClick = { model.follow(key) }, enabled = !busyUi) {
+                    Button(colors = filledButton(), onClick = { model.follow(key) }, enabled = !busyUi) {
                         Text(if (key in model.followed()) "Unfollow" else "Follow")
                     }
                 TextButton(onClick = onShare) { Text("Share profile") }
@@ -382,7 +400,7 @@ fun ThreadPage(
     key: String,
     onProfile: (String) -> Unit,
     onEvent: (String) -> Unit,
-    onCompose: (Event, Boolean) -> Unit,
+    onCompose: (Event?, Boolean) -> Unit,
     onMedia: (String) -> Unit,
     onZap: (Event) -> Unit,
 ) {
@@ -398,7 +416,7 @@ fun ThreadPage(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Heading("Thread", "${thread.size} loaded notes · focused context")
+            Heading("Thread", "${thread.size} ${if (thread.size == 1) "note" else "notes"} loaded")
             TextButton(onClick = { model.open(Pointer("event", key)) }) { Text("Refresh thread") }
         }
         if (focus == null)
@@ -420,8 +438,7 @@ fun ThreadPage(
         }
         items(thread.filter { it.first.id !in hidden }, key = { it.first.id }) { (e, depth) ->
             Column {
-                if (e.id == key) Text("Focused note", Modifier.padding(8.dp), color = Accent)
-                NoteCard(model, e, onProfile, onEvent, onCompose, onMedia, onZap, depth)
+                NoteCard(model, e, onProfile, onEvent, onCompose, onMedia, onZap, depth, focused = e.id == key)
                 val children = events.count { it.parent() == e.id }
                 if (children > 0)
                     TextButton(

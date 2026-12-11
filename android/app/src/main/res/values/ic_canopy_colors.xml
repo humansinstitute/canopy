@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_canopy_background">#0b110e</color></resources>
+<resources><color name="ic_canopy_background">#0b1122</color><color name="canopy_bg">#0a0f1e</color></resources>

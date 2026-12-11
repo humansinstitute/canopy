@@ -54,7 +54,7 @@ fun ShareProfile(model: CanopyModel, key: String, onClose: () -> Unit) {
             Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).padding(16.dp),
         )
         Text(npub(key))
-        Button(onClick = { share(context, profileUrl(key)) }) { Text("Share public profile link") }
+        Button(colors = filledButton(), onClick = { share(context, profileUrl(key)) }) { Text("Share public profile link") }
         OutlinedButton(onClick = { copy(context, profileUrl(key)) }) { Text("Copy profile link") }
         OutlinedButton(onClick = { copy(context, uri) }) { Text("Copy Nostr reference") }
     }

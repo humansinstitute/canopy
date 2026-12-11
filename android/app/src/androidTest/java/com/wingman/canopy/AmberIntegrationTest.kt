@@ -19,6 +19,8 @@ class AmberIntegrationTest {
     fun realAmberLoginSignRejectAndNip44RoundTrip() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("realAmber") == "true")
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        // Precondition on the disposable fixture: start logged out so the native login button is shown.
+        AccountStorage(InstrumentationRegistry.getInstrumentation().targetContext).put("device", "current", "")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var signer: AmberSigner? = null
             lateinit var model: CanopyModel

@@ -52,7 +52,7 @@ fun ZapDialog(model: CanopyModel, event: Event, initial: ZapOffer? = null, onClo
             "A connected NWC wallet pays this amount after Amber approves. Otherwise, open the returned invoice in your external wallet.",
             color = Muted,
         )
-        Button(
+        Button(colors = filledButton(),
             onClick = {
                 val sats = amount.toLongOrNull()
                 if (sats == null || sats !in 1..1000000) error = "Choose 1 to 1,000,000 sats."

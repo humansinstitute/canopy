@@ -59,7 +59,7 @@ fun BlossomListEditor(model: CanopyModel, account: String) {
             }
         }
         OutlinedButton(onClick = { edit(servers + "") }, enabled = !busy && servers.size < 8) { Text("Add profile server") }
-        Button(onClick = {
+        Button(colors = filledButton(), onClick = {
             runCatching { validateProfileServers(servers) }.onSuccess { servers = ArrayList(it); confirm = true; error = null }.onFailure { error = it.message }
         }, enabled = !busy) { Text("Publish profile list") }
     }

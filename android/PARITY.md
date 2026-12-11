@@ -21,6 +21,9 @@ This checklist records scope, not an assertion that planned features pass tests.
 | nwc, zap-preferences | Encrypted local NWC connection, NIP-47 request correlation/verified response, external wallet fallback, payment errors | Protocol fixtures; live payments explicitly untested |
 | routes, profile-share | Public HTTPS and Nostr deep links, share sheet, QR and clipboard, Android Back/restored stack | External intent launch and native UI |
 | NStackPanel, SettingsSync | Website retains browser-mediated NStack backup. Native authority unavailable; show honest limitation, no Tower credentials | No unsupported native backup claim |
+| feed-preferences | Visible Show replies switch above the home feed, device-local, default on; NIP-10 replies hidden only from the home feed; all-replies empty state | Unit reply fixtures; Compose switch, thread and restart persistence |
+| display, styles.css | Navy/violet/orange tokens, Geist, text size/spacing/typeface preferences, 44dp targets, 12sp floor | Compose largest-size touch-target check; screenshots |
+| reactions, Reactions, reaction-loader | NIP-25 like/dislike/any single emoji, NIP-30 custom emoji send/receive from kind 10030/30030, chips with viewer state, live + backfill + retry + cleanup for visible notes, HTTPS-only images | Unit tag/summary fixtures; device emoji graphemes; Compose picker |
 | all screens | Loading/empty/error/offline states, accessibility, keyboard/insets, lifecycle-safe state | Compose instrumentation and exact signed APK |
 
 Architecture: immutable protocol models; verified relay ingress; repository with

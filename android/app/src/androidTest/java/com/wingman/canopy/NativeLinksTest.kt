@@ -16,8 +16,15 @@ import org.junit.Test
 class NativeLinksTest {
     @Test
     fun publicAndNostrLinksClipboardShareSheetAndIncomingText() {
+        // The incoming-share step logs in through real Amber; opt in like AmberIntegrationTest.
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("realAmber") == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        // Precondition on the disposable fixture: logged out, and no saved drafts the shared text would append to.
+        AccountStorage(context).apply {
+            accounts().forEach { put(it, "draft", "") }
+            put("device", "current", "")
+        }
         val device = UiDevice.getInstance(instrumentation)
         val key = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
         fun launch(intent: Intent) {

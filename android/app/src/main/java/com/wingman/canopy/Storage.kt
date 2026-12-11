@@ -31,7 +31,7 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
     suspend fun load(): List<Event> =
         withContext(Dispatchers.IO) {
             readableDatabase
-                .rawQuery("SELECT json FROM events ORDER BY time DESC LIMIT 24000", null)
+                .rawQuery("SELECT json FROM events ORDER BY time DESC LIMIT ${NOTES + REACTIONS + OTHER}", null)
                 .use { c ->
                     buildList {
                         while (c.moveToNext()) runCatching {
@@ -61,10 +61,14 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
                     }
                 }
                 db.execSQL(
-                    "DELETE FROM events WHERE kind=1 AND id NOT IN (SELECT id FROM events WHERE kind=1 ORDER BY time DESC LIMIT 21256)"
+                    "DELETE FROM events WHERE kind=1 AND id NOT IN (SELECT id FROM events WHERE kind=1 ORDER BY time DESC LIMIT $NOTES)"
+                )
+                // Reactions have their own budget so they never evict profiles, contact lists or other records.
+                db.execSQL(
+                    "DELETE FROM events WHERE kind=7 AND id NOT IN (SELECT id FROM events WHERE kind=7 ORDER BY time DESC LIMIT $REACTIONS)"
                 )
                 db.execSQL(
-                    "DELETE FROM events WHERE kind<>1 AND id NOT IN (SELECT id FROM events WHERE kind<>1 ORDER BY time DESC LIMIT 2744)"
+                    "DELETE FROM events WHERE kind NOT IN (1,7) AND id NOT IN (SELECT id FROM events WHERE kind NOT IN (1,7) ORDER BY time DESC LIMIT $OTHER)"
                 )
                 db.setTransactionSuccessful()
             } finally {
@@ -76,6 +80,12 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
         withContext(Dispatchers.IO) { writableDatabase.delete("events", null, null) }
 
     fun bytes(): Long = readableDatabase.path.let { java.io.File(it).length() }
+
+    companion object {
+        const val NOTES = 21256
+        const val REACTIONS = 6000
+        const val OTHER = 2744
+    }
 }
 
 /** Android Keystore AES-GCM protects local NWC credentials. Android backup is disabled. */

@@ -1,17 +1,18 @@
 repository: https://github.com/humansinstitute/canopy
-release_source: https://github.com/humansinstitute/canopy/releases/download/v0.2.3/canopy-0.2.3.apk
+release_source: https://github.com/humansinstitute/canopy/releases/download/v0.3.0/canopy-0.3.0.apk
 icon: ./android/icon.png
 name: Canopy
 summary: Native Kotlin Nostr client with Amber signing
 description: |
-  Canopy brings a reactive Nostr feed, profiles, threads, mentions, quotes,
+  Canopy brings a reactive Nostr feed with an easy Show replies switch,
+  profiles, threads, mentions, quotes, emoji and custom emoji reactions,
   search, bookmarks, media and wallet settings to Android. Kotlin and Jetpack
   Compose provide a fully native interface; Amber signs using NIP-55 intents.
   Identity keys stay in Amber. NStack backup requires the browser bridge and is
   unavailable in the native Android app.
 website: https://zinc-pod-arch.rick.runwingman.com
 tags: [nostr, social]
-supported_nips: ["01", "02", "10", "18", "19", "44", "47", "51", "55", "57", "65", "84"]
+supported_nips: ["01", "02", "10", "18", "19", "25", "30", "36", "44", "47", "51", "55", "57", "65", "84"]
 metadata_sources: []
 release_notes: ./android/CHANGELOG.md
 pubkey: npub1jss47s4fvv6usl7tn6yp5zamv2u60923ncgfea0e6thkza5p7c3q0afmzy

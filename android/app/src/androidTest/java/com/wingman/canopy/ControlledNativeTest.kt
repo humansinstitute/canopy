@@ -318,6 +318,25 @@ class ControlledNativeTest {
                     { model.like(note) },
                     { received.any { it.kind == 7 && note.id in it.values("e") } },
                 )
+                // Richer NIP-25 reactions through real Amber: the standard dislike, a flag and a NIP-30 custom emoji.
+                fun reacted(content: String) =
+                    received.lastOrNull { it.kind == 7 && it.content == content && it.tags.firstOrNull() == listOf("e", note.id, url, note.pubkey) }
+                action("dislike", { model.react(note, DISLIKE) }, { reacted("-") != null })
+                action("flag emoji", { model.react(note, ReactionChoice.Unicode("🇦🇺")) }, { reacted("🇦🇺") != null })
+                val emojiSet = "30030:$key:canopy-pack"
+                action(
+                    "custom emoji",
+                    { model.react(note, ReactionChoice.Custom("canopy", "https://emoji.example/canopy.png", emojiSet)) },
+                    {
+                        reacted(":canopy:")?.tags?.filter { it[0] == "emoji" } ==
+                            listOf(listOf("emoji", "canopy", "https://emoji.example/canopy.png", emojiSet))
+                    },
+                )
+                waitUntil {
+                    summarizeReactions(model.reactions.value[note.id].orEmpty(), note.id, key)
+                        .filter { it.mine }.map { it.key }.toSet() ==
+                        setOf("+", "-", "🇦🇺", ":canopy:https://emoji.example/canopy.png")
+                }
                 action(
                     "repost",
                     { model.repost(note) },
@@ -350,7 +369,7 @@ class ControlledNativeTest {
                 try {
                     resolver.openOutputStream(uri)!!.use { output ->
                         instrumentation.targetContext.resources
-                            .openRawResource(R.drawable.ic_canopy)
+                            .openRawResource(R.drawable.canopy_voxel)
                             .use { it.copyTo(output) }
                     }
                     val uploaded = CompletableDeferred<Result<String>>()

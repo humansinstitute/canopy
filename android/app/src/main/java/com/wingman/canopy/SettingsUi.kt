@@ -47,9 +47,9 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
         Field("Read relays", read, { read = it }, 3)
         Field("Write relays", write, { write = it }, 3)
         Field("Blossom upload servers (local override)", blossom, { blossom = it }, 2)
-        Row {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = model::resetSettings) { Text("Reset to profile") }
-            Button(
+            Button(colors = filledButton(),
                 onClick = {
                     runCatching {
                         model.saveSettings(NetworkSettings.parse(read, write, blossom))
@@ -76,7 +76,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
             "A normal Zap tap uses your saved amount and message. Long-press Zap for a one-off choice. A connected NWC wallet pays after Amber approves the zap request.",
             color = Muted,
         )
-        Button(
+        Button(colors = filledButton(),
             onClick = {
                 runCatching {
                     val sats = amount.toLongOrNull()
@@ -110,7 +110,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
             }
         } else {
             Field("NWC connection URI", nwc, { nwc = it }, secret = true)
-            Button(
+            Button(colors = filledButton(),
                 onClick = {
                     runCatching {
                         val parsed = WalletConnection.parse(nwc)

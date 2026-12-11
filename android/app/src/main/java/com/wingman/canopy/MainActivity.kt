@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
@@ -49,7 +51,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContent { CanopyTheme { CanopyApp(model, links) { links.value = null } } }
+        setContent {
+            val display by model.display.collectAsStateWithLifecycle()
+            CanopyTheme(display) { CanopyApp(model, links) { links.value = null } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

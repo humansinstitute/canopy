@@ -343,6 +343,7 @@ fun filter(
     limit: Int = 100,
     until: Long? = null,
     tag: Pair<String, List<String>>? = null,
+    since: Long? = null,
 ) =
     JSONObject().apply {
         kinds?.let { put("kinds", jsonArray(it)) }
@@ -350,5 +351,6 @@ fun filter(
         ids?.let { put("ids", jsonArray(it)) }
         put("limit", limit)
         until?.let { put("until", it) }
+        since?.let { put("since", it) }
         tag?.let { put("#${it.first}", jsonArray(it.second)) }
     }

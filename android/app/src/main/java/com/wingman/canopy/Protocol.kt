@@ -78,6 +78,19 @@ data class Event(
             ?.get(1)
     }
 
+    /**
+     * NIP-10 reply: marked root/reply e tags, deprecated positional e tags, or a marked a tag. Mention-marked
+     * e tags and NIP-18 q quotes alone are not replies. A reply to an event never loaded is still a reply.
+     */
+    fun isReply(): Boolean =
+        kind == 1 &&
+            (parent() != null ||
+                tags.any {
+                    it.firstOrNull() == "a" &&
+                        !it.getOrNull(1).isNullOrBlank() &&
+                        it.getOrNull(3) in listOf("root", "reply")
+                })
+
     fun root(): String? =
         tags
             .find {

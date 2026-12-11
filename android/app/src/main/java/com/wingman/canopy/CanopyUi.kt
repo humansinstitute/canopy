@@ -12,8 +12,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,11 +25,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,69 +46,6 @@ import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-
-val Accent = Color(0xffc8ff66)
-val Muted = Color(0xff8e9c93)
-val Background = Color(0xff0b110e)
-private val Sans = FontFamily(Font(R.font.dm_sans))
-private val Serif = FontFamily(Font(R.font.newsreader))
-
-@Composable
-fun CanopyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme =
-            darkColorScheme(
-                primary = Accent,
-                onPrimary = Color(0xff17200e),
-                background = Background,
-                surface = Color(0xff18221d),
-                onSurface = Color(0xffecf1e9),
-                surfaceVariant = Color(0xff213127),
-                secondary = Accent,
-                secondaryContainer = Color(0xff314427),
-                onSecondaryContainer = Accent,
-                primaryContainer = Color(0xff243b20),
-                onPrimaryContainer = Accent,
-                surfaceTint = Accent,
-                inverseSurface = Color(0xff28422a),
-                inverseOnSurface = Color(0xffecf1e9),
-                inversePrimary = Accent,
-                tertiary = Color(0xff8ee68f),
-                onBackground = Color(0xffecf1e9),
-                surfaceContainer = Color(0xff18221d),
-                surfaceContainerLow = Color(0xff141e19),
-                surfaceContainerHigh = Color(0xff1d2a22),
-                surfaceContainerHighest = Color(0xff24352a),
-                onSurfaceVariant = Color(0xffaab6ae),
-                outline = Color(0xff4c5c50),
-            ),
-        typography =
-            Typography(
-                bodyLarge = Typography().bodyLarge.copy(fontFamily = Sans),
-                bodyMedium = Typography().bodyMedium.copy(fontFamily = Sans),
-                headlineLarge = Typography().headlineLarge.copy(fontFamily = Serif),
-                headlineMedium = Typography().headlineMedium.copy(fontFamily = Serif),
-            ),
-        content = content,
-    )
-}
-
-@Composable
-fun CanopyMark(size: Int) {
-    Canvas(Modifier.size(size.dp)) {
-        val w = this.size.width
-        val h = this.size.height
-        listOf(0.18f to 0.6f, 0.46f to 0.95f, 0.74f to 0.43f).forEach { (x, height) ->
-            drawLine(
-                Accent,
-                androidx.compose.ui.geometry.Offset(w * x, h * 0.9f),
-                androidx.compose.ui.geometry.Offset(w * (x + 0.12f), h * (0.9f - height * 0.8f)),
-                strokeWidth = w * 0.16f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-        }
-    }
-}
 
 fun copy(context: Context, text: String) {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
@@ -129,25 +78,61 @@ fun external(context: Context, url: String, onError: (String) -> Unit) {
         .onFailure { onError("No app is installed to open this link.") }
 }
 
+/** Sentence-case page title with an optional quiet meta line (no eyebrow labels). */
 @Composable
 fun Heading(title: String, subtitle: String = "") {
-    Column(Modifier.padding(vertical = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineLarge)
+    Column(Modifier.padding(start = 4.dp, end = 4.dp, top = space(8), bottom = space(12))) {
+        Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
         if (subtitle.isNotBlank())
-            Text(subtitle, color = Muted, modifier = Modifier.padding(top = 6.dp))
+            Text(subtitle, color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 @Composable
-fun Empty(title: String, detail: String = "") {
+fun SectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(top = space(8)).semantics { heading() },
+    )
+}
+
+/** Card surface: navy surface, hairline border, 12dp radius. */
+@Composable
+fun Panel(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Palette.surface)
+            .border(1.dp, Palette.border, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(space(16)),
+        verticalArrangement = Arrangement.spacedBy(space(8)),
+        content = content,
+    )
+}
+
+@Composable
+fun Empty(title: String, detail: String = "", action: (@Composable () -> Unit)? = null) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .border(1.dp, Palette.borderStrong, shape)
+            .padding(horizontal = space(20), vertical = space(24)),
+        verticalArrangement = Arrangement.spacedBy(space(8)),
     ) {
-        Text("◇", fontSize = 30.sp, color = Accent)
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        if (detail.isNotBlank())
-            Text(detail, color = Muted, modifier = Modifier.padding(top = 8.dp))
+        Box(Modifier.size(40.dp).clip(CircleShape).background(Palette.fill), contentAlignment = Alignment.Center) {
+            Text("◌", color = Palette.lilac, fontSize = 18.sp)
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        if (detail.isNotBlank()) Text(detail, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        action?.invoke()
     }
 }
 
@@ -169,6 +154,15 @@ fun Field(
             if (secret) PasswordVisualTransformation()
             else androidx.compose.ui.text.input.VisualTransformation.None,
         singleLine = lines == 1,
+        shape = RoundedCornerShape(8.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Palette.fill,
+            unfocusedContainerColor = Palette.fill,
+            unfocusedBorderColor = Palette.border,
+            focusedBorderColor = Palette.lilac,
+            focusedLabelColor = Palette.lilac,
+            cursorColor = Palette.lilac,
+        ),
     )
 }
 
@@ -178,10 +172,10 @@ fun Avatar(model: CanopyModel, key: String, size: Int = 42) {
     val profile = remember(eventsUi, key) { model.profile(key) }
     val picture = profile.optString("picture")
     Box(
-        Modifier.size(size.dp).clip(CircleShape).background(Color(0xff29382d)),
+        Modifier.size(size.dp).clip(CircleShape).background(Palette.fill),
         contentAlignment = Alignment.Center,
     ) {
-        Text(model.name(key).take(1).uppercase(), color = Accent)
+        Text(model.name(key).take(2).uppercase(), color = Palette.lilac, fontSize = maxOf(12f, size * 0.32f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (safeHttps(picture))
             AsyncImage(
                 picture,
@@ -189,6 +183,132 @@ fun Avatar(model: CanopyModel, key: String, size: Int = 42) {
                 Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
+    }
+}
+
+/** True when text is scaled up enough that compact chrome should drop secondary labels. */
+@Composable
+fun largeText(): Boolean {
+    val d = LocalDisplay.current
+    return LocalDensity.current.fontScale * d.px / 16f >= 1.24f
+}
+
+@Composable
+private fun TopBar(
+    model: CanopyModel,
+    account: String?,
+    detail: Boolean,
+    feed: Boolean,
+    online: Int,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onDisplay: () -> Unit,
+    onAccount: () -> Unit,
+) {
+    val narrow = LocalConfiguration.current.screenWidthDp < 360 || largeText()
+    Surface(color = Palette.bg) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (detail)
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Row(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClickLabel = "Canopy home", onClick = onHome)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CanopyMark(28)
+                    Text("Canopy", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                val status = if (online > 0) "$online relays" else "Offline"
+                Row(
+                    Modifier.semantics(mergeDescendants = true) { contentDescription = if (online > 0) "Online, $online relays connected" else "Offline" }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (online > 0) Palette.ok else Palette.warn))
+                    if (!narrow) Text(status, color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = onDisplay) {
+                    Text("Aa", style = MaterialTheme.typography.labelLarge, fontSize = 16.sp, color = Palette.fg2, modifier = Modifier.semantics { contentDescription = "Text and display" })
+                }
+                if (feed && account != null)
+                    IconButton(onClick = model::refresh) { Icon(Icons.Outlined.Refresh, "Refresh feed", tint = Palette.fg2) }
+                IconButton(onClick = onAccount) {
+                    if (account != null) Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Account options" }) { Avatar(model, account, 32) }
+                    else Icon(Icons.Outlined.AccountCircle, "Account options", tint = Palette.fg2)
+                }
+            }
+            HorizontalDivider(color = Palette.border)
+        }
+    }
+}
+
+@Composable
+private fun BottomNav(route: String, unread: Int, onNavigate: (String) -> Unit, onCompose: () -> Unit) {
+    val labels = !largeText() && LocalConfiguration.current.screenWidthDp > 340
+    Surface(color = Palette.surface) {
+        Column {
+            HorizontalDivider(color = Palette.border)
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                @Composable
+                fun RowScope.Item(path: String, label: String, icon: ImageVector, badge: Int = 0) {
+                    val active = route == path
+                    Column(
+                        Modifier.weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Tab, onClick = { onNavigate(path) })
+                            .semantics(mergeDescendants = true) {
+                                selected = active
+                                if (!labels || badge > 0) contentDescription = if (badge > 0) "$label, $badge unread" else label
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box {
+                            Icon(icon, null, Modifier.size(22.dp), tint = if (active) Palette.lilac else Muted)
+                            if (badge > 0)
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
+                                        .clip(CircleShape).background(Palette.attn).padding(horizontal = 5.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (badge > 9) "9+" else badge.toString(), color = Color(0xff1a0d07), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
+                                }
+                        }
+                        if (labels)
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) Palette.fg else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Item("feed", "Home", Icons.Outlined.Home)
+                Item("search", "Search", Icons.Outlined.Search)
+                Column(
+                    Modifier.weight(1f).heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClick = onCompose)
+                        .semantics(mergeDescendants = true) { contentDescription = "Compose note" },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Palette.primary), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Add, null, tint = Palette.onPrimary)
+                    }
+                }
+                Item("saved", "Saved", Icons.Outlined.BookmarkBorder)
+                Item("activity", "Activity", Icons.Outlined.Notifications, unread)
+            }
+        }
     }
 }
 
@@ -215,15 +335,20 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
     var quote by rememberSaveable { mutableStateOf(false) }
     var composer by rememberSaveable { mutableStateOf(false) }
     var accountMenu by rememberSaveable { mutableStateOf(false) }
+    var displaySheet by rememberSaveable { mutableStateOf(false) }
     var profileEdit by rememberSaveable { mutableStateOf(false) }
     var media by rememberSaveable { mutableStateOf<String?>(null) }
     var shareKey by rememberSaveable { mutableStateOf<String?>(null) }
     var zap by remember { mutableStateOf<Event?>(null) }
     val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
     fun open(p: Pointer) {
         nav.navigate("${p.kind}/${p.key}")
         model.open(p)
+    }
+    fun compose(e: Event?, q: Boolean) {
+        composeTargetJson = e?.json()?.toString()
+        quote = q
+        composer = true
     }
     LaunchedEffect(link) {
         link?.let { request ->
@@ -243,9 +368,7 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
             val previous = model.draft.value
             model.draft(previous + (if (previous.isBlank()) "" else "\n") + value)
             pendingShare = null
-            composeTargetJson = null
-            quote = false
-            composer = true
+            compose(null, false)
         }
     }
     LaunchedEffect(message) {
@@ -254,98 +377,43 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
             model.message.value = null
         }
     }
+    val unread = account?.let { a -> events.count { notificationType(it, a) != null && it.createdAt > seen } } ?: 0
     Scaffold(
-        containerColor = Background,
+        containerColor = Palette.bg,
+        contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CanopyMark(24)
-                        Text("Canopy", fontFamily = Serif)
-                    }
-                },
-                navigationIcon = {
-                    if (
-                        route.startsWith("profile/") ||
-                            route.startsWith("event/") ||
-                            route == "settings"
-                    )
-                        IconButton(onClick = { if (!nav.popBackStack()) nav.navigate("feed") }) {
-                            Icon(Icons.Outlined.ArrowBack, "Back")
-                        }
-                },
-                actions = {
-                    Text(
-                        if (status.values.any { it }) "Online" else "Offline",
-                        color = Muted,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    IconButton(onClick = { accountMenu = true }) {
-                        Icon(Icons.Outlined.AccountCircle, "Account options")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Background),
+            TopBar(
+                model,
+                account,
+                detail = route.startsWith("profile/") || route.startsWith("event/") || route == "settings",
+                feed = route == "feed",
+                online = status.values.count { it },
+                onBack = { if (!nav.popBackStack()) nav.navigate("feed") },
+                onHome = { nav.navigate("feed") { popUpTo("feed") { inclusive = true }; launchSingleTop = true } },
+                onDisplay = { displaySheet = true },
+                onAccount = { accountMenu = true },
             )
         },
         bottomBar = {
             if (account != null)
-                NavigationBar(containerColor = Background) {
-                    listOf(
-                            Triple("feed", "Home", Icons.Outlined.Home),
-                            Triple("search", "Search", Icons.Outlined.Search),
-                            Triple("saved", "Saved", Icons.Outlined.BookmarkBorder),
-                            Triple("activity", "Activity", Icons.Outlined.Notifications),
-                        )
-                        .forEach { (path, label, icon) ->
-                            NavigationBarItem(
-                                selected = route == path,
-                                onClick = {
-                                    nav.navigate(path) {
-                                        popUpTo("feed") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                    if (path == "activity") model.markRead()
-                                },
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            val unread = events.count {
-                                                notificationType(it, account!!) != null &&
-                                                    it.createdAt > seen
-                                            }
-                                            if (path == "activity" && unread > 0)
-                                                Badge { Text(unread.toString()) }
-                                        }
-                                    ) {
-                                        Icon(icon, label)
-                                    }
-                                },
-                                label = { Text(label) },
-                            )
+                BottomNav(
+                    route,
+                    unread,
+                    onNavigate = { path ->
+                        nav.navigate(path) {
+                            popUpTo("feed") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                }
-        },
-        floatingActionButton = {
-            if (account != null && route != "settings")
-                FloatingActionButton(
-                    onClick = {
-                        composeTargetJson = null
-                        quote = false
-                        composer = true
+                        if (path == "activity") model.markRead()
                     },
-                    containerColor = Accent,
-                ) {
-                    Icon(Icons.Outlined.Edit, "Compose note")
-                }
+                    onCompose = { compose(null, false) },
+                )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            if (busy || signerBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (busy || signerBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.lilac, trackColor = Palette.fill)
             NavHost(nav, "feed", Modifier.weight(1f)) {
                 composable("feed") {
                     if (account == null) Welcome(model, busy)
@@ -354,29 +422,14 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                             model,
                             onProfile = { open(Pointer("profile", it)) },
                             onEvent = { open(Pointer("event", it)) },
-                            onCompose = { e, q ->
-                                composeTargetJson = e.json().toString()
-                                quote = q
-                                composer = true
-                            },
+                            onCompose = ::compose,
                             onMedia = { media = it },
                             onZap = { zap = it },
                         )
                 }
                 composable("search") { SearchPage(model, ::open) }
                 composable("saved") {
-                    SavedPage(
-                        model,
-                        { open(Pointer("profile", it)) },
-                        { open(Pointer("event", it)) },
-                        { e, q ->
-                            composeTargetJson = e.json().toString()
-                            quote = q
-                            composer = true
-                        },
-                        { media = it },
-                        { zap = it },
-                    )
+                    SavedPage(model, { open(Pointer("profile", it)) }, { open(Pointer("event", it)) }, ::compose, { media = it }, { zap = it })
                 }
                 composable("activity") { ActivityPage(model, ::open) }
                 composable("settings") { SettingsPage(model) }
@@ -387,11 +440,7 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                         key,
                         { open(Pointer("profile", it)) },
                         { open(Pointer("event", it)) },
-                        { e, q ->
-                            composeTargetJson = e.json().toString()
-                            quote = q
-                            composer = true
-                        },
+                        ::compose,
                         { media = it },
                         { shareKey = key },
                         { profileEdit = true },
@@ -400,19 +449,7 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                 }
                 composable("event/{key}") { back ->
                     val key = back.arguments?.getString("key") ?: return@composable
-                    ThreadPage(
-                        model,
-                        key,
-                        { open(Pointer("profile", it)) },
-                        { open(Pointer("event", it)) },
-                        { e, q ->
-                            composeTargetJson = e.json().toString()
-                            quote = q
-                            composer = true
-                        },
-                        { media = it },
-                        { zap = it },
-                    )
+                    ThreadPage(model, key, { open(Pointer("profile", it)) }, { open(Pointer("event", it)) }, ::compose, { media = it }, { zap = it })
                 }
             }
         }
@@ -423,109 +460,173 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
     if (shareKey != null) ShareProfile(model, shareKey!!) { shareKey = null }
     if (zap != null) ZapDialog(model, zap!!, onClose = { zap = null })
     if (zapOffer != null && zapOffer!!.account == account)
-        ZapDialog(
-            model,
-            zapOffer!!.event,
-            initial = zapOffer,
-            onClose = { model.zapOffer.value = null },
-        )
+        ZapDialog(model, zapOffer!!.event, initial = zapOffer, onClose = { model.zapOffer.value = null })
+    if (displaySheet) DisplaySheet(model) { displaySheet = false }
     if (accountMenu)
-        AlertDialog(
-            onDismissRequest = { accountMenu = false },
-            title = { Text("Canopy account") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (account != null) {
-                        Text(model.name(account!!))
-                        Text(short(account!!), color = Muted)
-                        TextButton(
-                            onClick = {
-                                accountMenu = false
-                                open(Pointer("profile", account!!))
-                            }
-                        ) {
-                            Text("My profile")
-                        }
-                        TextButton(
-                            onClick = {
-                                accountMenu = false
-                                nav.navigate("settings")
-                            }
-                        ) {
-                            Text("Settings and wallet")
-                        }
-                    }
-                    model.storage
-                        .accounts()
-                        .filter { it != account }
-                        .forEach { key ->
-                            TextButton(
-                                onClick = {
-                                    model.switch(key)
-                                    accountMenu = false
-                                }
-                            ) {
-                                Text("Switch to ${model.name(key)}")
-                            }
-                        }
-                    TextButton(
-                        onClick = {
-                            accountMenu = false
-                            model.login()
-                        },
-                        enabled = !busy,
-                    ) {
-                        Text(
-                            if (account == null) "Connect Amber" else "Choose another Amber account"
-                        )
-                    }
-                    if (account != null)
-                        TextButton(
-                            onClick = {
-                                model.logout()
-                                accountMenu = false
-                                nav.navigate("feed") { popUpTo("feed") { inclusive = true } }
-                            }
-                        ) {
-                            Text("Log out")
-                        }
-                }
-            },
-            confirmButton = { TextButton(onClick = { accountMenu = false }) { Text("Close") } },
+        AccountSheet(
+            model,
+            account,
+            busy,
+            onClose = { accountMenu = false },
+            onProfile = { open(Pointer("profile", it)) },
+            onEdit = { profileEdit = true },
+            onDisplay = { displaySheet = true },
+            onSettings = { nav.navigate("settings") },
+            onLogout = { nav.navigate("feed") { popUpTo("feed") { inclusive = true } } },
         )
+}
+
+@Composable
+private fun SheetRow(label: String, detail: String = "", onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (detail.isNotBlank()) Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Text("›", color = Muted, fontSize = 20.sp)
+    }
+}
+
+@Composable
+private fun AccountSheet(
+    model: CanopyModel,
+    account: String?,
+    busy: Boolean,
+    onClose: () -> Unit,
+    onProfile: (String) -> Unit,
+    onEdit: () -> Unit,
+    onDisplay: () -> Unit,
+    onSettings: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Palette.raised, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("Your account", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp).semantics { heading() })
+            if (account != null) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(model, account, 44)
+                    Column(Modifier.weight(1f)) {
+                        Text(model.name(account), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(short(account), color = Muted, style = MaterialTheme.typography.bodySmall, fontFamily = GeistMono)
+                        Text("Your keys remain in Amber.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                HorizontalDivider(color = Palette.border, modifier = Modifier.padding(vertical = 6.dp))
+                SheetRow("My profile") { onClose(); onProfile(account) }
+                SheetRow("Edit profile") { onClose(); onEdit() }
+                SheetRow("Text and display") { onClose(); onDisplay() }
+                SheetRow("Settings and wallet") { onClose(); onSettings() }
+            } else SheetRow("Text and display") { onClose(); onDisplay() }
+            model.storage.accounts().filter { it != account }.forEach { key ->
+                SheetRow("Switch to ${model.name(key)}") {
+                    model.switch(key)
+                    onClose()
+                }
+            }
+            if (!busy)
+                SheetRow(if (account == null) "Connect Amber" else "Choose another Amber account") {
+                    onClose()
+                    model.login()
+                }
+            if (account != null)
+                SheetRow("Log out") {
+                    model.logout()
+                    onClose()
+                    onLogout()
+                }
+            Text(
+                "Canopy ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Native Kotlin",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+    }
+}
+
+/** One labelled group of mutually exclusive options; wraps instead of crowding at large text sizes. */
+@Composable
+fun ChoiceGroup(label: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = Palette.fg2, modifier = Modifier.semantics { heading() })
+        FlowRow(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.fill).padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            options.forEach { (id, text) ->
+                val on = id == selected
+                Box(
+                    Modifier.widthIn(min = 72.dp)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (on) Palette.raised else Color.Transparent)
+                        .then(if (on) Modifier.border(1.dp, Palette.borderStrong, RoundedCornerShape(6.dp)) else Modifier)
+                        .selectable(on, role = Role.RadioButton, onClick = { onSelect(id) })
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.fg else Palette.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DisplaySheet(model: CanopyModel, onClose: () -> Unit) {
+    val prefs by model.display.collectAsStateWithLifecycle()
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Palette.raised, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Text("Text and display", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text("Saved on this device for every account. Changes apply straight away. Serif changes note text only.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            ChoiceGroup("Text size", DisplayPreferences.TEXT_SIZES.map { it.first to it.second }, prefs.size) { model.setDisplay(prefs.copy(size = it)) }
+            ChoiceGroup("Line spacing", DisplayPreferences.SPACINGS.map { it.first to it.second }, prefs.spacing) { model.setDisplay(prefs.copy(spacing = it)) }
+            ChoiceGroup("Typeface", DisplayPreferences.TYPEFACES, prefs.typeface) { model.setDisplay(prefs.copy(typeface = it)) }
+            Panel {
+                Text("Preview", style = MaterialTheme.typography.titleSmall)
+                Text("Notes, names and controls follow this size. Long posts wrap to a comfortable width so they stay easy to read.", style = readingStyle())
+            }
+            OutlinedButton(onClick = { model.setDisplay(DisplayPreferences()) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reset text and display") }
+        }
+    }
 }
 
 @Composable
 fun Welcome(model: CanopyModel, busy: Boolean) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
-        CanopyMark(50)
-        Text("A CALMER NOSTR CLIENT", color = Accent, modifier = Modifier.padding(vertical = 24.dp))
-        Text("Find your signal.", fontFamily = Serif, fontSize = 58.sp, lineHeight = 54.sp)
-        Text(
-            "A quick, image-first feed, built for Android.",
-            color = Muted,
-            modifier = Modifier.padding(vertical = 24.dp),
-        )
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xff18291e))) {
+        CanopyMark(96)
+        val hero = MaterialTheme.typography.displaySmall.fontSize * 1.4f
+        Text("Find your signal.", style = MaterialTheme.typography.displaySmall.copy(fontSize = hero, lineHeight = hero * 1.12f), modifier = Modifier.semantics { heading() })
+        Text("A calmer Nostr client with a quick, image-first feed, built natively for Android.", color = Palette.fg2, style = MaterialTheme.typography.bodyLarge)
+        Panel {
+            Text("Your keys stay yours.", style = MaterialTheme.typography.titleMedium)
             Text(
-                "◇ Your keys stay yours.\n\nCanopy asks Amber for a public key and signed events. It never asks for your identity private key.",
-                Modifier.padding(20.dp),
+                "Canopy asks Amber for a public key and signed events. It never asks for your identity private key.",
+                color = Palette.fg2,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Button(
+        Button(colors = filledButton(),
             onClick = model::login,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(8.dp),
         ) {
-            Text(if (busy) "Waiting for Amber…" else "Continue with Amber")
+            Text(if (busy) "Waiting for Amber…" else "Continue with Amber", style = MaterialTheme.typography.labelLarge)
         }
-        Text(
-            "No account form. No password. No nsec.",
-            color = Muted,
-            modifier = Modifier.padding(top = 12.dp),
-        )
+        Text("No account form, password or nsec.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
