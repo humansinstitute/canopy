@@ -19,7 +19,7 @@ export default defineConfig({
     { name: "video-chromium", testMatch: "video.spec.ts", use: { ...devices["Desktop Chrome"] } },
     { name: "video-webkit", testMatch: "video.spec.ts", use: { ...devices["Desktop Safari"] } },
     { name: "mobile-chromium", testMatch: ["client.spec.ts", "settings-sync.spec.ts", "guest.spec.ts", "signer-startup.spec.ts", "relay-publish.spec.ts", "blossom-list.spec.ts"], use: { ...devices["iPhone 13"] } },
-    { name: "design-chromium", testMatch: ["design.spec.ts", "reactions.spec.ts"], use: { ...devices["Desktop Chrome"] } },
+    { name: "design-chromium", testMatch: ["design.spec.ts", "reactions.spec.ts", "header-insets.spec.ts"], use: { ...devices["Desktop Chrome"] } },
     { name: "desktop-webkit", testMatch: "desktop-refresh.spec.ts", use: { ...devices["Desktop Safari"] } },
   ],
 });

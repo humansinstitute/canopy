@@ -177,6 +177,12 @@ label { display: grid; gap: var(--s1); font-size: 0.875rem; font-weight: 500; co
   min-height: var(--topbar); padding: env(safe-area-inset-top) max(var(--s4), env(safe-area-inset-right)) 0 max(var(--s4), env(safe-area-inset-left));
   border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px);
 }
+/* A browser's chrome already places the page below the status/notch area. Some iOS embedded
+   webviews still report that top inset; applying it again creates a blank strip. Keep the
+   inset above for standalone/fullscreen displays, where Canopy owns the full screen. */
+@media (display-mode: browser) {
+  .topbar { padding-top: 0; }
+}
 .wordmark { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2.75rem; padding: 0 var(--s1); border: 0; background: none; font-size: 1.125rem; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
 .topbar-actions { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .topbar-actions > * { flex-shrink: 0; }
