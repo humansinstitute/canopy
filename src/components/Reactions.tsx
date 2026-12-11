@@ -95,7 +95,7 @@ export function ReactionPicker({ anchor, onPick, onClose }: { anchor: HTMLElemen
   const titleId = useId();
   const recent = useMemo(() => loadRecentReactions().filter((choice) => choice.kind === "unicode" ? choice.content !== "+" && choice.content !== "-" : true), []);
   const needle = query.trim().toLowerCase().replace(/^:|:$/g, "");
-  const library = useMemo(() => needle ? searchEmoji(needle, 200) : EMOJI_LIBRARY, [needle]);
+  const library = useMemo(() => (needle ? searchEmoji(needle, 200) : EMOJI_LIBRARY).filter(({ emoji }) => isSingleEmoji(emoji)), [needle]);
   const custom = useMemo(() => customEmoji.filter((emoji) => !needle || emoji.shortcode.toLowerCase().includes(needle)), [customEmoji, needle]);
   // Keep the standard NIP-25 dislike available even when personal recents replace the quick emoji.
   const quick: ReactionChoice[] = recent.length >= 4

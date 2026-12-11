@@ -23,6 +23,10 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 860 
 
     // A searched Unicode emoji.
     let { card, picker } = await openPicker(page, "Morning from the canopy");
+    // Composer symbols that are not valid emoji reactions must not become broken picker choices.
+    await picker.getByRole("searchbox", { name: "Search emoji" }).fill("bitcoin");
+    await expect(picker.getByRole("button", { name: "React with bitcoin", exact: true })).toHaveCount(0);
+    await expect(picker.getByRole("button", { name: "React with bitcoin heart", exact: true })).toBeVisible();
     await picker.getByRole("searchbox", { name: "Search emoji" }).fill("fire");
     await picker.getByRole("button", { name: "React with fire" }).click();
     await expect(picker).toHaveCount(0);
