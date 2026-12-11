@@ -11,11 +11,20 @@ export interface DesignFixture {
   blockedNetwork: string[];
   emojiUrl: string;
   emojiSetAddress: string;
+  /** Present when installed with { replyCases: true }: notes that exercise the home feed "Show replies" switch. */
+  replyCases?: { markedReply: string; legacyReply: string; unknownParentReply: string; quote: string };
+}
+
+export interface DesignFixtureOptions {
+  /** Adds a legacy positional reply, a reply to an unknown note and a pure quote to the followed feed. */
+  replyCases?: boolean;
+  /** Seeds only replies from followed authors (plus the contact list and profiles), for the all-filtered state. */
+  repliesOnly?: boolean;
 }
 
 const svg = (fill: string, w = 800, h = 500) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${fill}"/><circle cx="${w * 0.7}" cy="${h * 0.35}" r="${h * 0.18}" fill="#fe7141" opacity=".8"/></svg>`;
 
-export async function installDesignFixture(page: Page): Promise<DesignFixture> {
+export async function installDesignFixture(page: Page, options: DesignFixtureOptions = {}): Promise<DesignFixture> {
   const ownerSecret = generateSecretKey();
   const ownerPubkey = getPublicKey(ownerSecret);
   const authorSecret = generateSecretKey();
@@ -53,6 +62,12 @@ export async function installDesignFixture(page: Page): Promise<DesignFixture> {
     finalizeEvent({ kind: 7, created_at: now - 70, tags: [["e", plain.id], ["p", authorPubkey], ["k", "1"], ["emoji", "canopy", emojiUrl]], content: ":canopy:" }, friendSecret),
     finalizeEvent({ kind: 1, created_at: now - 60, tags: [["e", long.id, "", "root"], ["p", authorPubkey], ["p", ownerPubkey]], content: "Replying with a thought on that long note." }, friendSecret),
   ];
+  const markedReply = events.at(-1)!;
+  const legacyReply = finalizeEvent({ kind: 1, created_at: now - 20, tags: [["e", plain.id], ["p", authorPubkey]], content: "Legacy positional reply to the short note." }, friendSecret);
+  const unknownParentReply = finalizeEvent({ kind: 1, created_at: now - 15, tags: [["e", "9".repeat(64), "", "reply"]], content: "Reply to a note this device has never loaded." }, authorSecret);
+  const quote = finalizeEvent({ kind: 1, created_at: now - 10, tags: [["q", long.id, "", authorPubkey], ["p", authorPubkey]], content: "Quoting this one, worth a read." }, friendSecret);
+  if (options.replyCases) events.push(legacyReply, unknownParentReply, quote);
+  if (options.repliesOnly) events.splice(0, events.length, ...events.filter((event) => event.kind !== 1 || event === markedReply), legacyReply, unknownParentReply);
   const signed: EventTemplate[] = [];
   const blockedNetwork: string[] = [];
   // Isolation first: no relay socket or unknown host is reachable, even if a code path ignored the mock flag.
@@ -73,7 +88,10 @@ export async function installDesignFixture(page: Page): Promise<DesignFixture> {
   await page.route("https://cdn.example/a.jpg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: svg("#2b2550") }));
   await page.route("https://cdn.example/b.jpg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: svg("#1a2a4a", 600, 800) }));
   await page.route("https://emoji.example/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="28" fill="#cdabfe"/><path d="M14 40 32 14l18 26Z" fill="#fe7141"/></svg>' }));
-  return { ownerPubkey, authorPubkey, noteIds: { long: long.id, image: image.id, plain: plain.id }, signed, blockedNetwork, emojiUrl, emojiSetAddress };
+  return {
+    ownerPubkey, authorPubkey, noteIds: { long: long.id, image: image.id, plain: plain.id }, signed, blockedNetwork, emojiUrl, emojiSetAddress,
+    ...(options.replyCases || options.repliesOnly ? { replyCases: { markedReply: markedReply.id, legacyReply: legacyReply.id, unknownParentReply: unknownParentReply.id, quote: quote.id } } : {}),
+  };
 }
 
 export async function signIn(page: Page): Promise<void> {

@@ -24,6 +24,7 @@ import { BookmarkProvider } from "./components/BookmarkProvider";
 import { BookmarksPage } from "./components/BookmarksPage";
 import { ReactionProvider } from "./components/Reactions";
 import { DisplaySettings } from "./components/DisplaySettings";
+import { feedNotes, saveShowReplies, useShowReplies } from "./lib/feed-preferences";
 import { clearSavedSettings, loadSavedSettings, profileNetworkSettings, type NetworkSettings } from "./lib/settings";
 import { clearNwcConnection, loadNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "./lib/nwc";
 import { indexSeenEvent } from "./lib/local-search";
@@ -73,6 +74,17 @@ function Welcome({ state, message, onConnect }: { state: LoginState; message?: s
 function AccountIntro({ pubkey, followCount }: { pubkey: string; followCount: number }) {
   const profile = useProfile(pubkey);
   return <div><h1>Your feed</h1><p className="page-meta">{followCount ? `Notes from the ${followCount.toLocaleString()} ${followCount === 1 ? "person" : "people"} ${profile.name} follows` : `Signed in as ${profile.name}`}</p></div>;
+}
+
+function FeedRepliesSwitch({ showReplies }: { showReplies: boolean }) {
+  const [message, setMessage] = useState<string>();
+  return <div className="feed-toolbar">
+    <button type="button" role="switch" aria-checked={showReplies} className="feed-switch" onClick={() => setMessage(saveShowReplies(!showReplies) ? undefined : "This browser blocked storage, so the choice lasts only until reload.")}>
+      <span className="feed-switch-track" aria-hidden="true"><span /></span>
+      <span>Show replies</span>
+    </button>
+    {message && <p className="form-message" role="alert">{message}</p>}
+  </div>;
 }
 
 function HeaderAccount({ pubkey, onClick }: { pubkey: string; onClick(): void }) {
@@ -274,6 +286,8 @@ export default function App() {
 
   const notifications = useMemo(() => pubkey ? notificationsFrom(events, pubkey).filter((item) => !muted.has(item.event.pubkey)) : [], [events, pubkey, muted]);
   const feedEvents = useMemo(() => feedState.events.filter((event) => !muted.has(event.pubkey)), [feedState.events, muted]);
+  const showReplies = useShowReplies();
+  const visibleFeed = useMemo(() => feedNotes(feedEvents, showReplies), [feedEvents, showReplies]);
   const unread = unreadCount(notifications, seenAt);
 
   async function connect() {
@@ -470,8 +484,10 @@ export default function App() {
         {route.kind === "feed" || route.kind === "root" ? (
           <>
             <div className="page-intro"><AccountIntro pubkey={pubkey} followCount={feedState.followCount} /></div>
+            <FeedRepliesSwitch showReplies={showReplies} />
             <section className="feed" aria-label="Notes from people you follow">
-              {feedEvents.length ? feedEvents.map((event) => <EventCard event={event} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} key={event.id} />)
+              {visibleFeed.length ? visibleFeed.map((event) => <EventCard event={event} readRelays={relays.read} writeRelays={relays.write} blossomServers={blossomServers} pool={publishPool} onPublished={addLocalEvent} onOpenProfile={openProfile} onOpenThread={openThread} payInvoice={invoicePayer} zapPreferences={zapPreferences} mock={Boolean(window.__CANOPY_MOCK__)} key={event.id} />)
+                : feedEvents.length ? <div className="empty-state" role="status"><span>↩</span><h2>Only replies here right now</h2><p>Every recent note from the people you follow is a reply, and replies are hidden. They are still in threads, profiles, search and activity.</p><button type="button" className="secondary-button compact" onClick={() => saveShowReplies(true)}>Show replies</button></div>
                 : feedState.status === "loading" ? <div className="empty-state"><span>◌</span><h2>Loading your follows</h2><p>Canopy is finding your contact list before opening the feed.</p></div>
                 : <div className="empty-state"><span>◌</span><h2>No followed notes yet</h2><p>Your contact list is empty, unavailable, or the people you follow have no recent notes on these relays. Canopy will not substitute a global feed.</p></div>}
             </section>
