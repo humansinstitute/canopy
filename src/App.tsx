@@ -1,3 +1,4 @@
+import { WalletPage } from "./components/WalletPage";
 import { BlossomListEditor } from "./components/BlossomListEditor";
 import { GuestAccess } from "./components/GuestAccess";
 import { changeSettings } from "./lib/settings-state";
@@ -492,6 +493,8 @@ export default function App() {
                 : <div className="empty-state"><span>◌</span><h2>No followed notes yet</h2><p>Your contact list is empty, unavailable, or the people you follow have no recent notes on these relays. Canopy will not substitute a global feed.</p></div>}
             </section>
           </>
+        ) : route.kind === "wallet" ? (
+          <WalletPage key={pubkey} pubkey={pubkey} connection={nwcConnection} pool={relayPool} onSettings={() => setModal("settings")} />
         ) : route.kind === "search" ? (
           <SearchPage readRelays={relays.read} mock={Boolean(window.__CANOPY_MOCK__)} onOpenProfile={openProfile} onOpenThread={openThread} cacheStatus={cacheStatus} onRefreshCache={() => { void followingCache?.check(true); }} />
         ) : route.kind === "saved" ? (
@@ -514,6 +517,7 @@ export default function App() {
         <button type="button" className="menu-row" onClick={() => { setModal(undefined); openProfile(pubkey); }}>View my profile <span aria-hidden="true">›</span></button>
         <button type="button" className="menu-row" onClick={() => setModal("profile")}>Edit profile <span aria-hidden="true">›</span></button>
         <button type="button" className="menu-row" onClick={() => setModal("display")}>Text and display <span aria-hidden="true">›</span></button>
+        <button type="button" className="menu-row" onClick={() => { setModal(undefined); navigate({ kind: "wallet" }); }}>Wallet <span aria-hidden="true">›</span></button>
         <button type="button" className="menu-row" onClick={() => setModal("settings")}>Settings <span aria-hidden="true">›</span></button>
         <button type="button" className="menu-row" onClick={() => setModal("nstack")}>NStack connection <span aria-hidden="true">›</span></button>
         <button type="button" className="menu-row menu-row--quiet" onClick={signOut}>Sign out <span aria-hidden="true">›</span></button>

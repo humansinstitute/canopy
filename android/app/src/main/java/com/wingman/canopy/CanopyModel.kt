@@ -23,6 +23,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     val transport = RelayTransport(viewModelScope, (app as CanopyApplication).dependencies.http)
     val signer = AmberSigner()
     val media = NativeServices(transport)
+    val wallet = WalletController(this, viewModelScope)
     val account = MutableStateFlow(storage.get("device", "current").takeIf { hexKey.matches(it) })
     val events = MutableStateFlow<List<Event>>(emptyList())
     val settings = MutableStateFlow(NetworkSettings())
@@ -118,6 +119,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         if (generation != accountGeneration) return
         subscriptions.forEach { it() }
         subscriptions.clear()
+        wallet.reset()
         account.value = key
         zapOffer.value = null
         if (key != null) storage.remember(key)

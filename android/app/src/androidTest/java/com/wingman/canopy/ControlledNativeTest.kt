@@ -25,7 +25,8 @@ import org.junit.Test
 class ControlledNativeTest {
     @Test
     fun actualNativePublishReplaceFollowReplyAndOfflineCache() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("controlledNative") == "true")
+        val walletOnly = InstrumentationRegistry.getArguments().getString("controlledWallet") == "true"
+        assumeTrue(walletOnly || InstrumentationRegistry.getArguments().getString("controlledNative") == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as CanopyApplication
         val original = app.dependencies
@@ -37,6 +38,7 @@ class ControlledNativeTest {
         val subscriptions = ConcurrentHashMap<String, List<JSONObject>>()
         val received = java.util.concurrent.CopyOnWriteArrayList<Event>()
         val uploads = java.util.concurrent.CopyOnWriteArrayList<Event>()
+        val walletInvoice = "lnbc210n1pcnlvcqpp547tpxas0wf34l0d5ffdq5c7rnuf27v8e2znwuhyhr0sc36yugpgsdq2gdskumms0yxqzpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqe02amj"
         val walletSecret = ("0".repeat(63) + "1").bytes()
         val walletPubkey = Secp256k1.pubkeyCreate(walletSecret).copyOfRange(1, 33).hex()
         fun walletEvent(kind: Int, content: String, tags: List<List<String>> = emptyList()): Event {
@@ -134,18 +136,24 @@ class ControlledNativeTest {
                                                                     e.pubkey.bytes(),
                                                                 )
                                                         )
-                                                    check(
-                                                        command.getString("method") == "pay_invoice"
-                                                    )
-                                                    val payload =
-                                                        JSONObject()
-                                                            .put("result_type", "pay_invoice")
-                                                            .put(
-                                                                "result",
-                                                                JSONObject()
-                                                                    .put("preimage", "f".repeat(64)),
-                                                            )
-                                                            .toString()
+                                                    val method = command.getString("method")
+                                                    val params = command.getJSONObject("params")
+                                                    val result = when (method) {
+                                                        "get_balance" -> JSONObject().put("balance", 42000)
+                                                        "make_invoice" -> {
+                                                            check(params.getLong("amount") == 21000L)
+                                                            JSONObject().put("invoice", walletInvoice)
+                                                        }
+                                                        "pay_invoice" -> {
+                                                            check(params.getString("invoice") == walletInvoice)
+                                                            JSONObject().put("preimage", "f".repeat(64))
+                                                        }
+                                                        else -> error("Unexpected method")
+                                                    }
+                                                    val payload = JSONObject()
+                                                        .put("result_type", method)
+                                                        .put("result", result)
+                                                        .toString()
                                                     val response =
                                                         walletEvent(
                                                             23195,
@@ -246,6 +254,42 @@ class ControlledNativeTest {
                     val deadline = System.currentTimeMillis() + 20000
                     while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(100)
                     assertTrue(condition())
+                }
+                fun checkWallet() {
+                    val walletInfo =
+                        walletEvent(
+                            13194,
+                            "pay_invoice get_info get_balance make_invoice",
+                            listOf(listOf("encryption", "nip44_v2")),
+                        )
+                    records[walletInfo.id] = walletInfo
+                    val walletUri =
+                        android.net.Uri.Builder()
+                            .scheme("nostr+walletconnect")
+                            .authority(walletPubkey)
+                            .appendQueryParameter("relay", url)
+                            .appendQueryParameter("secret", "0".repeat(63) + "2")
+                            .build()
+                            .toString()
+                    val paid = CompletableDeferred<Result<Unit>>()
+                    scenario.onActivity { activity ->
+                        activity.lifecycleScope.launch {
+                            paid.complete(
+                                runCatching {
+                                    assertEquals(42000L, model.media.balance(walletUri) { true })
+                                    val review = model.media.makeInvoice(walletUri, 21) { true }
+                                    assertEquals(walletInvoice, review.invoice)
+                                    model.media.pay(walletUri, review.invoice, review)
+                                }
+                            )
+                        }
+                    }
+                    runBlocking { withTimeout(45000) { paid.await().getOrThrow() } }
+                    assertEquals(3, received.count { it.kind == 23194 })
+                }
+                if (walletOnly) {
+                    checkWallet()
+                    return@use
                 }
                 val login = CompletableDeferred<String>()
                 scenario.onActivity {
@@ -399,33 +443,7 @@ class ControlledNativeTest {
                 } finally {
                     resolver.delete(uri, null, null)
                 }
-                val walletInfo =
-                    walletEvent(
-                        13194,
-                        "pay_invoice get_info",
-                        listOf(listOf("encryption", "nip44_v2")),
-                    )
-                records[walletInfo.id] = walletInfo
-                val walletUri =
-                    android.net.Uri.Builder()
-                        .scheme("nostr+walletconnect")
-                        .authority(walletPubkey)
-                        .appendQueryParameter("relay", url)
-                        .appendQueryParameter("secret", "0".repeat(63) + "2")
-                        .build()
-                        .toString()
-                val paid = CompletableDeferred<Result<Unit>>()
-                scenario.onActivity { activity ->
-                    activity.lifecycleScope.launch {
-                        paid.complete(
-                            runCatching {
-                                model.media.pay(walletUri, "lnbccontrolledprotocolfixture")
-                            }
-                        )
-                    }
-                }
-                runBlocking { withTimeout(20000) { paid.await().getOrThrow() } }
-                assertTrue(received.any { it.kind == 23194 })
+                checkWallet()
                 scenario.onActivity { model.foreground(false) }
                 assertTrue(model.feed().any { it.id == note.id })
                 assertTrue(runBlocking { model.cache.load() }.any { it.id == note.id })

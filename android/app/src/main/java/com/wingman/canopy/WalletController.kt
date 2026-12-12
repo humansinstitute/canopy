@@ -1,0 +1,87 @@
+package com.wingman.canopy
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class WalletDenied(message: String) : Exception(message)
+
+data class WalletState(
+    val balanceMsat: Long? = null,
+    val invoice: LightningInvoice? = null,
+    val busy: Boolean = false,
+    val message: String = "",
+)
+
+/** Kept in the activity model so rotation and navigation cannot restart an operation. */
+class WalletController(private val model: CanopyModel, private val scope: CoroutineScope) {
+    private val mutable = MutableStateFlow(WalletState())
+    val state = mutable.asStateFlow()
+    private var generation = 0L
+    private val attempts = mutableSetOf<String>()
+
+    fun reset() {
+        generation++
+        mutable.value = WalletState()
+    }
+
+    fun clearInvoice() {
+        if (!mutable.value.busy) mutable.value = mutable.value.copy(invoice = null, message = "")
+    }
+
+    fun refresh(owner: String) = run(owner) { uri, active ->
+        val balance = model.media.balance(uri, active)
+        mutable.value.copy(balanceMsat = balance, message = "")
+    }
+
+    fun receive(owner: String, sats: Long) = run(owner) { uri, active ->
+        val invoice = model.media.makeInvoice(uri, sats, active)
+        mutable.value.copy(invoice = invoice, message = "Invoice ready. Check your wallet for settlement.")
+    }
+
+    fun pay(owner: String, review: LightningInvoice) = run(owner, review) { uri, active ->
+        model.media.pay(uri, review.invoice, review) { active() && review.expires > now() }
+        mutable.value.copy(message = "Paid ${review.sats} sats. Payment verified.")
+    }
+
+    private fun run(
+        owner: String,
+        review: LightningInvoice? = null,
+        block: suspend (String, () -> Boolean) -> WalletState,
+    ) {
+        if (mutable.value.busy || model.account.value != owner) return
+        val revision = generation
+        val binding = model.storage.get(owner, "wallet")
+        fun active() = generation == revision && model.account.value == owner &&
+            binding.isNotBlank() && model.storage.get(owner, "wallet") == binding
+        if (!active()) return
+        if (review != null) {
+            if (review.expires <= now()) {
+                mutable.value = mutable.value.copy(message = "Invoice expired.")
+                return
+            }
+            if (!attempts.add(review.paymentHash)) {
+                mutable.value = mutable.value.copy(message = "Already attempted. Check your wallet before trying again.")
+                return
+            }
+        }
+        mutable.value = mutable.value.copy(busy = true, balanceMsat = null, message = "Waiting for wallet…")
+        scope.launch {
+            try {
+                val next = block(model.storage.secret(owner), ::active)
+                if (active()) mutable.value = next.copy(busy = false)
+            } catch (error: Exception) {
+                if (error is WalletDenied && review != null) attempts.remove(review.paymentHash)
+                if (active()) {
+                    val message = when {
+                        error is WalletDenied -> error.message.orEmpty()
+                        review != null -> "Payment status unknown. Check your wallet before retrying. Canopy won’t resend automatically."
+                        else -> "Couldn’t verify a response. Check your wallet, permissions and relays."
+                    }
+                    mutable.value = mutable.value.copy(busy = false, message = message)
+                }
+            }
+        }
+    }
+}

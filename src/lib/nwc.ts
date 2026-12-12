@@ -1,7 +1,7 @@
 import { changeSetting, readSetting } from "./settings-state";
 import type { RelayPool } from "applesauce-relay";
 import { nip04, nip44 } from "nostr-tools";
-import { finalizeEvent, getPublicKey, type NostrEvent } from "nostr-tools/pure";
+import { finalizeEvent, getPublicKey, verifyEvent, type NostrEvent } from "nostr-tools/pure";
 import { hexToBytes } from "nostr-tools/utils";
 import { lastValueFrom, toArray, type Subscription } from "rxjs";
 
@@ -101,19 +101,40 @@ function decryptPayload(encryption: Encryption, secretKey: Uint8Array, walletPub
 
 async function walletInfo(connection: NwcConnection, pool: NwcPool): Promise<NostrEvent | undefined> {
   const events = await lastValueFrom(pool.request(connection.relays, { kinds: [13_194], authors: [connection.walletPubkey], limit: 1 }, { timeout: 5_000, reconnect: 1 }).pipe(toArray()), { defaultValue: [] });
-  return [...events].sort((a, b) => b.created_at - a.created_at)[0] as NostrEvent | undefined;
+  return events.filter(event => event.pubkey === connection.walletPubkey && event.kind === 13_194 && verifyEvent(event)).sort((a, b) => b.created_at - a.created_at)[0] as NostrEvent | undefined;
 }
 
 export async function payInvoiceWithNwc(connectionUri: string, invoice: string, pool: NwcPool, timeoutMs = RESPONSE_TIMEOUT_MS): Promise<NwcPaymentResult> {
   if (!/^ln(?:bc|tb|bcrt)[0-9a-z]+$/i.test(invoice) || invoice.length > 8_000) throw new Error("Cannot send an invalid Lightning invoice to the wallet.");
+  const { result, requestId } = await walletRequest(connectionUri, pool, "pay_invoice", { invoice }, timeoutMs);
+  if (typeof result.preimage !== "string") throw new Error("Invalid payment response.");
+  return { preimage: result.preimage, feesPaid: typeof result.fees_paid === "number" ? result.fees_paid : undefined, requestId };
+}
+
+export class WalletDeclined extends Error {}
+
+export async function makeInvoiceWithNwc(connectionUri: string, sats: number, pool: NwcPool) {
+  if (!Number.isSafeInteger(sats) || sats <= 0 || !Number.isSafeInteger(sats * 1000)) throw new Error("Enter a positive whole number of sats.");
+  const { result } = await walletRequest(connectionUri, pool, "make_invoice", { amount: sats * 1000, description: "Canopy" });
+  if (typeof result.invoice !== "string") throw new Error("Missing invoice.");
+  return result.invoice;
+}
+
+export async function balanceWithNwc(connectionUri: string, pool: NwcPool) {
+  const { result } = await walletRequest(connectionUri, pool, "get_balance", {});
+  if (typeof result.balance !== "number" || !Number.isSafeInteger(result.balance) || result.balance < 0) throw new Error("Invalid balance.");
+  return result.balance / 1000;
+}
+
+async function walletRequest(connectionUri: string, pool: NwcPool, method: "pay_invoice" | "make_invoice" | "get_balance", params: Record<string, unknown>, timeoutMs = RESPONSE_TIMEOUT_MS) {
   const connection = parseNwcConnection(connectionUri);
   const secretKey = hexToBytes(connection.secret);
   const clientPubkey = getPublicKey(secretKey);
   let info: NostrEvent | undefined;
   try { info = await walletInfo(connection, pool); }
-  catch { throw new Error("Canopy could not read this wallet's NIP-47 info event."); }
-  if (!info) throw new Error("This wallet has not published its required NIP-47 info event.");
-  if (!info.content.split(/\s+/).includes("pay_invoice")) throw new Error("This NIP-47 connection is not allowed to pay invoices.");
+  catch { throw new WalletDeclined("Could not read wallet permissions. Check the wallet and its relays."); }
+  if (!info) throw new WalletDeclined("This wallet has not published its required NIP-47 info event.");
+  if (!info.content.split(/\s+/).includes(method)) throw new WalletDeclined(`This connection is not allowed to use ${method}. Check its permissions in your wallet.`);
   const encryption = encryptionFromInfo(info);
   const request = finalizeEvent({
     kind: 23_194,
@@ -123,7 +144,7 @@ export async function payInvoiceWithNwc(connectionUri: string, invoice: string, 
       ["expiration", String(Math.floor(Date.now() / 1_000) + Math.ceil(timeoutMs / 1_000) + 15)],
       ...(encryption === "nip44_v2" ? [["encryption", "nip44_v2"]] : []),
     ],
-    content: encryptPayload(encryption, secretKey, connection.walletPubkey, JSON.stringify({ method: "pay_invoice", params: { invoice } })),
+    content: encryptPayload(encryption, secretKey, connection.walletPubkey, JSON.stringify({ method, params })),
   }, secretKey);
 
   let cancelResponse = () => undefined;
@@ -132,20 +153,35 @@ export async function payInvoiceWithNwc(connectionUri: string, invoice: string, 
     const timer = window.setTimeout(() => { subscription?.unsubscribe(); reject(new Error("The NIP-47 wallet did not respond in time.")); }, timeoutMs);
     cancelResponse = () => { window.clearTimeout(timer); subscription?.unsubscribe(); };
     subscription = pool.subscription(connection.relays, { kinds: [23_195], authors: [connection.walletPubkey], "#p": [clientPubkey], "#e": [request.id], since: request.created_at - 5 }, { reconnect: 1, resubscribe: false }).subscribe({
-      next: (event) => { window.clearTimeout(timer); subscription?.unsubscribe(); resolve(event as NostrEvent); },
+      next: (event) => {
+        if (event.kind !== 23_195 || event.pubkey !== connection.walletPubkey ||
+          !event.tags.some(([k, v]) => k === "e" && v === request.id) ||
+          !event.tags.some(([k, v]) => k === "p" && v === clientPubkey) || !verifyEvent(event)) return;
+        window.clearTimeout(timer);
+        subscription?.unsubscribe();
+        resolve(event as NostrEvent);
+      },
       error: () => { window.clearTimeout(timer); reject(new Error("The NIP-47 wallet relay connection failed.")); },
     });
   });
 
-  let published: Awaited<ReturnType<NwcPool["publish"]>>;
-  try { published = await pool.publish(connection.relays, request); }
-  catch { cancelResponse(); throw new Error("The NIP-47 payment request could not reach its wallet relay."); }
-  if (!published.some(({ ok }) => ok)) { cancelResponse(); throw new Error("No NIP-47 wallet relay accepted the payment request."); }
-  const response = await responsePromise;
-  let payload: { result_type?: unknown; result?: { preimage?: unknown; fees_paid?: unknown }; error?: { message?: unknown; code?: unknown } | null };
+  let response: NostrEvent;
+  try {
+    const publication = pool.publish(connection.relays, request).then(results => {
+      if (!results.some(({ ok }) => ok)) throw new Error("No wallet relay accepted the request.");
+    });
+    // A valid response is sufficient even if a second relay never acknowledges publication.
+    response = await Promise.race([responsePromise, publication.then(() => responsePromise)]);
+  } finally { cancelResponse(); }
+  let payload: { result_type?: unknown; result?: Record<string, unknown>; error?: { code?: unknown } | null };
   try { payload = JSON.parse(decryptPayload(encryption, secretKey, connection.walletPubkey, response.content)); }
   catch { throw new Error("The NIP-47 wallet returned an unreadable response."); }
-  if (payload.error) throw new Error(typeof payload.error.message === "string" ? payload.error.message : "The NIP-47 wallet rejected the payment.");
-  if (payload.result_type !== "pay_invoice" || typeof payload.result?.preimage !== "string") throw new Error("The NIP-47 wallet returned an invalid payment response.");
-  return { preimage: payload.result.preimage, feesPaid: typeof payload.result.fees_paid === "number" ? payload.result.fees_paid : undefined, requestId: request.id };
+  if (payload.error) {
+    if (["UNAUTHORIZED", "RESTRICTED", "NOT_IMPLEMENTED"].includes(String(payload.error.code))) throw new WalletDeclined(`Wallet denied ${method}. Check your connection permissions.`);
+    if (payload.error.code === "QUOTA_EXCEEDED") throw new WalletDeclined("Wallet spending limit exceeded, including fees.");
+    if (payload.error.code === "INSUFFICIENT_BALANCE") throw new WalletDeclined("Insufficient wallet balance.");
+    throw new Error("Wallet request failed.");
+  }
+  if (payload.result_type !== method || !payload.result || typeof payload.result !== "object") throw new Error("Invalid NIP-47 result.");
+  return { result: payload.result, requestId: request.id };
 }

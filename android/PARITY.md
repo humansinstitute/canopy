@@ -18,7 +18,7 @@ This checklist records scope, not an assertion that planned features pass tests.
 | BookmarksPage, discovery | Personal, kind-9802 Highlights, deduplicated LookMarks from followed 👀/reply/quote signals | Source-bound discovery fixtures |
 | SearchPage, local-search, remote-identity | Public local people/text search, bounded 21,256 notes, stats, npub/nprofile/hex remote identity, cache refresh | Persistence/search/restart; no media/key index |
 | SettingsPanel, settings | Per-account read/write relays and Blossom defaults from kind 10002/10063, overrides/reset, zap amount/message | Validation; readback; reconnect |
-| nwc, zap-preferences | Encrypted local NWC connection, NIP-47 request correlation/verified response, external wallet fallback, payment errors | Protocol fixtures; live payments explicitly untested |
+| nwc, wallet, zap-preferences | Wallet tab with balance, invoice QR/copy, payment review and preimage verification. Encrypted local NWC connection, NIP-47 response correlation and external zap fallback | Invoice unit tests and controlled TLS relay fixtures. Live payments explicitly untested |
 | routes, profile-share | Public HTTPS and Nostr deep links, share sheet, QR and clipboard, Android Back/restored stack | External intent launch and native UI |
 | NStackPanel, SettingsSync | Website retains browser-mediated NStack backup. Native authority unavailable; show honest limitation, no Tower credentials | No unsupported native backup claim |
 | feed-preferences | Visible Show replies switch above the home feed, device-local, default on; NIP-10 replies hidden only from the home feed; all-replies empty state | Unit reply fixtures; Compose switch, thread and restart persistence |

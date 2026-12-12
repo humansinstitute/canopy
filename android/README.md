@@ -37,6 +37,12 @@ NStack backup requires the website's browser-mediated authority. Native Canopy
 shows this limit and does not access Tower credentials. Live payments and physical
 devices require separate validation; tests never silently post to public relays.
 
+## Wallet
+
+The bottom **Wallet** tab uses the signed-in account’s encrypted, device-local NWC connection. Save it in Settings if needed. Balance, Receive and Send require the wallet to grant `get_balance`, `make_invoice` and `pay_invoice` respectively. Receive creates a fixed whole-sat mainnet BOLT11 invoice. Copy it or show the QR, then check the connected wallet for settlement.
+
+For Send, paste a fixed whole-sat mainnet invoice, review its amount, description, hash and expiry, then confirm. Wallet fees and limits apply. The wallet validates signatures and routes payments. Canopy checks the returned preimage against the invoice hash. It never retries automatically. In-memory duplicate protection survives navigation and rotation but clears on process restart. If the outcome is uncertain, check your wallet before trying again.
+
 ## Build and test
 
 Install Java 17+ and Android SDK 37.2/build tools. Compilation uses SDK 37.2 because
@@ -56,6 +62,11 @@ NIP-19 links, thread/discovery/notification logic, and controlled TLS WebSocket
 acceptance/race/EOSE behavior. Instrumentation exercises native navigation,
 search/saved/thread/draft behavior and persistent/encrypted storage with signed
 offline fixtures. It does not publish those fixtures.
+
+For a simulated wallet run, pass `-e controlledWallet true` to AndroidJUnitRunner
+and select `com.wingman.canopy.ControlledNativeTest`. This exercises encrypted
+balance, invoice creation and proof-checked payment against a local TLS fixture,
+without Amber, real funds or an existing wallet connection.
 
 ## Release signing and publication
 

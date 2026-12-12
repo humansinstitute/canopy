@@ -778,3 +778,18 @@ label { display: grid; gap: var(--s1); font-size: 0.875rem; font-weight: 500; co
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+.lightning-wallet {
+  display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr);
+  padding: var(--s5); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-panel); overflow-wrap: anywhere;
+}
+.lightning-wallet :is(h2, p) { margin: 0; }
+.lightning-wallet p { color: var(--fg-2); font-size: var(--small); }
+.lightning-wallet label { display: grid; gap: var(--s2); font-weight: 600; min-width: 0; }
+.lightning-wallet textarea { min-height: 6rem; font: var(--small)/1.45 var(--mono); resize: vertical; }
+.lightning-wallet :is(input, textarea) { min-width: 0; width: 100%; padding: var(--s3); color: var(--fg); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-control); }
+.wallet-switch { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.lightning-wallet svg { justify-self: center; max-width: 100%; height: auto; }
+.lightning-wallet [role="status"] { color: var(--accent-fg); }
+.lightning-wallet [role="status"]:empty { display: none; }

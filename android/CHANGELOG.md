@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+Open Wallet from the bottom bar to check your balance, create a Lightning invoice with a QR code, or review and confirm a payment using the NWC connection saved on this device. Canopy checks payment proof before showing success and warns if the result is uncertain.
+
 ## 0.3.1
 
 Choose Light or Dark under **Text and display → Appearance**. Canopy remembers the choice on this device. Web and Android source are available on GitHub under the MIT License.

@@ -248,8 +248,29 @@ class NativeServices(private val relay: RelayTransport) {
         }
     }
 
+    suspend fun pay(uri: String, invoice: String, review: LightningInvoice? = null, authorized: () -> Boolean = { true }) {
+        require(review == null || review.invoice == invoice)
+        val result = walletRequest(uri, "pay_invoice", JSONObject().put("invoice", invoice), authorized)
+        val proof = result.optString("preimage")
+        require(hexKey.matches(proof)) { "Wallet response was invalid." }
+        review?.verifyProof(proof)
+    }
+
+    suspend fun makeInvoice(uri: String, sats: Long, authorized: () -> Boolean): LightningInvoice {
+        require(sats in 1..2_100_000_000_000_000L)
+        val params = JSONObject().put("amount", sats * 1000).put("description", "Canopy")
+        val result = walletRequest(uri, "make_invoice", params, authorized)
+        return LightningInvoice.parse(result.getString("invoice")).also { require(it.sats == sats) }
+    }
+
+    suspend fun balance(uri: String, authorized: () -> Boolean): Long {
+        val value = walletRequest(uri, "get_balance", JSONObject(), authorized).get("balance")
+        require(value is Long || value is Int)
+        return (value as Number).toLong().also { require(it >= 0) }
+    }
+
     /** Dedicated wallet pool; never send wallet events to the user's public relays. */
-    suspend fun pay(uri: String, invoice: String) = coroutineScope {
+    private suspend fun walletRequest(uri: String, method: String, params: JSONObject, authorized: () -> Boolean): JSONObject = coroutineScope {
         val connection = WalletConnection.parse(uri)
         val pool = RelayTransport(this, relay.http)
         try {
@@ -259,11 +280,9 @@ class NativeServices(private val relay: RelayTransport) {
                 pool
                     .fetch(listOf(filter(listOf(13194), listOf(connection.wallet))), 5000)
                     .maxByOrNull { it.createdAt }
-            require(
-                walletInfo != null && "pay_invoice" in walletInfo.content.split(Regex("\\s+"))
-            ) {
-                "Wallet did not advertise pay_invoice support."
-            }
+            if (walletInfo == null) throw WalletDenied("Couldn’t read wallet permissions. Check the wallet and its relays.")
+            if (method !in walletInfo.content.split(Regex("\\s+")))
+                throw WalletDenied("This connection does not allow $method. Check permissions in your wallet.")
             val encryption =
                 walletInfo.tags
                     .find { it.firstOrNull() == "encryption" }
@@ -274,8 +293,8 @@ class NativeServices(private val relay: RelayTransport) {
             val client = Secp256k1.pubkeyCreate(connection.secret).copyOfRange(1, 33).hex()
             val body =
                 JSONObject()
-                    .put("method", "pay_invoice")
-                    .put("params", JSONObject().put("invoice", invoice))
+                    .put("method", method)
+                    .put("params", params)
                     .toString()
             val payload =
                 if (use44)
@@ -319,22 +338,23 @@ class NativeServices(private val relay: RelayTransport) {
                     },
                 )
             try {
-                pool.publish(signed, connection.relays)
+                pool.publish(signed, connection.relays, authorized)
                 val e = withTimeout(60000) { result.await() }
                 val decoded =
                     if (use44)
                         Nip44.v2.decrypt(e.content, connection.secret, connection.wallet.bytes())
                     else Nip04.decrypt(e.content, connection.secret, connection.wallet.bytes())
                 val j = JSONObject(decoded)
-                require(j.optJSONObject("error") == null) {
-                    j.optJSONObject("error")?.optString("message") ?: "Wallet rejected payment."
+                require(j.optString("result_type") == method) { "Unexpected wallet response." }
+                j.optJSONObject("error")?.let {
+                    when (it.optString("code")) {
+                        "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED" -> throw WalletDenied("Wallet denied $method. Check connection permissions.")
+                        "QUOTA_EXCEEDED" -> throw WalletDenied("Wallet spending limit exceeded, including fees.")
+                        "INSUFFICIENT_BALANCE" -> throw WalletDenied("Insufficient wallet balance.")
+                        else -> error("Wallet request failed.")
+                    }
                 }
-                require(
-                    j.optString("result_type") == "pay_invoice" &&
-                        hexKey.matches(j.optJSONObject("result")?.optString("preimage") ?: "")
-                ) {
-                    "Wallet response was invalid."
-                }
+                j.getJSONObject("result")
             } finally {
                 close()
             }

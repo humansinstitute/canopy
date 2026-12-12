@@ -144,3 +144,9 @@ Bounded parallel reads use available verified responses and require at least one
 ## License
 
 Canopy’s web and native Android source is available under the [MIT License](LICENSE). Bundled fonts and third-party dependencies retain their own licenses.
+
+## Lightning wallet
+
+Open the account menu and choose **Wallet** (`/wallet`). The page uses the signed-in account’s saved NWC connection. **Balance** requests `get_balance`. **Receive** creates a fixed whole-sat invoice with `make_invoice`, checks the amount, and lets you copy it or show a QR code. Check settlement in the connected wallet. **Send** accepts an unexpired, fixed whole-sat mainnet BOLT11 invoice, including a `lightning:` prefix. Review its amount, description when supplied, hash and expiry before confirming. Wallet fees and spending limits apply.
+
+The wallet validates signatures and routes payments. Canopy checks the returned preimage against the payment hash before reporting success. The page blocks repeated attempts at the same payment hash in the current tab until reload, except for explicit denials. If the result is unknown, check wallet history before retrying. Canopy never resends automatically. Permissions are controlled by the wallet that issued the connection.

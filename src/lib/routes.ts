@@ -7,6 +7,7 @@ export type SavedView = "bookmarks" | "highlights" | "lookmarks";
 export type CanopyRoute =
   | { kind: "root" }
   | { kind: "feed" }
+  | { kind: "wallet" }
   | { kind: "search" }
   | { kind: "activity" }
   | { kind: "saved"; view: SavedView }
@@ -17,6 +18,7 @@ export type CanopyRoute =
 const STATIC_ROUTES = new Map<string, CanopyRoute>([
   ["/", { kind: "root" }],
   ["/feed", { kind: "feed" }],
+  ["/wallet", { kind: "wallet" }],
   ["/search", { kind: "search" }],
   ["/activity", { kind: "activity" }],
   ["/saved/bookmarks", { kind: "saved", view: "bookmarks" }],
@@ -89,6 +91,7 @@ export function formatRoute(route: CanopyRoute): string {
   switch (route.kind) {
     case "root": return "/";
     case "feed": return "/feed";
+    case "wallet": return "/wallet";
     case "search": return "/search";
     case "activity": return "/activity";
     case "saved": return `/saved/${route.view}`;

@@ -31,22 +31,23 @@ import coil3.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 
+fun qrBitmap(uri: String): Bitmap {
+    val matrix = MultiFormatWriter().encode(uri, BarcodeFormat.QR_CODE, 512, 512)
+    return Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
+        for (y in 0 until 512) for (x in 0 until 512) setPixel(
+            x,
+            y,
+            if (matrix[x, y]) android.graphics.Color.BLACK
+            else android.graphics.Color.WHITE,
+        )
+    }
+}
+
 @Composable
 fun ShareProfile(model: CanopyModel, key: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val uri = "nostr:${npub(key)}"
-    val bitmap =
-        remember(key) {
-            val matrix = MultiFormatWriter().encode(uri, BarcodeFormat.QR_CODE, 512, 512)
-            Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
-                for (y in 0 until 512) for (x in 0 until 512) setPixel(
-                    x,
-                    y,
-                    if (matrix[x, y]) android.graphics.Color.BLACK
-                    else android.graphics.Color.WHITE,
-                )
-            }
-        }
+    val bitmap = remember(key) { qrBitmap(uri) }
     FullDialog("Share ${model.name(key)}", onClose) {
         Image(
             bitmap.asImageBitmap(),

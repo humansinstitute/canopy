@@ -307,6 +307,7 @@ private fun BottomNav(route: String, unread: Int, onNavigate: (String) -> Unit, 
                 }
                 Item("saved", "Saved", Icons.Outlined.BookmarkBorder)
                 Item("activity", "Activity", Icons.Outlined.Notifications, unread)
+                Item("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet)
             }
         }
     }
@@ -432,6 +433,7 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                     SavedPage(model, { open(Pointer("profile", it)) }, { open(Pointer("event", it)) }, ::compose, { media = it }, { zap = it })
                 }
                 composable("activity") { ActivityPage(model, ::open) }
+                composable("wallet") { WalletPage(model) { nav.navigate("settings") } }
                 composable("settings") { SettingsPage(model) }
                 composable("profile/{key}") { back ->
                     val key = back.arguments?.getString("key") ?: return@composable

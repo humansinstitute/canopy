@@ -3,7 +3,7 @@ import { nip04, nip44 } from "nostr-tools";
 import { finalizeEvent, generateSecretKey, getPublicKey, type NostrEvent } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
 import { of, Subject } from "rxjs";
-import { clearNwcConnection, loadNwcConnection, nwcConnectionSummary, parseNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "../src/lib/nwc";
+import { balanceWithNwc, makeInvoiceWithNwc, clearNwcConnection, loadNwcConnection, nwcConnectionSummary, parseNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "../src/lib/nwc";
 
 const walletSecret = generateSecretKey();
 const walletPubkey = getPublicKey(walletSecret);
@@ -90,4 +90,28 @@ describe("NIP-47 wallet connections", () => {
     } as never, 10)).rejects.toThrow("did not respond in time");
     expect(responses.observed).toBe(false);
   });
+});
+
+it("requests exact msats via encrypted make_invoice and reads balance, ignoring unrelated responses", async () => {
+  const info = finalizeEvent({ kind: 13_194, created_at: 10, tags: [["encryption", "nip44_v2"]], content: "make_invoice get_balance" }, walletSecret);
+  const responses = new Subject<NostrEvent>();
+  const pool = {
+    request: () => of(info),
+    subscription: () => responses,
+    publish: async (_relays: string[], event: NostrEvent) => {
+      const key = nip44.v2.utils.getConversationKey(walletSecret, event.pubkey);
+      const {method, params} = JSON.parse(nip44.v2.decrypt(event.content, key));
+      expect(params).toEqual(method === "make_invoice" ? { amount: 21000, description: "Canopy" } : {});
+      const result = method === "make_invoice" ? {invoice} : {balance: 12200};
+      for (const id of ["aa".repeat(32), event.id]) {
+        const content = nip44.v2.encrypt(JSON.stringify({ result_type: method, result: id === event.id ? result : {} }), key);
+        responses.next(finalizeEvent({kind: 23_195, created_at: event.created_at, tags: [["e", id], ["p", event.pubkey]], content}, walletSecret));
+      }
+      return [{ ok: true }];
+    },
+  } as never;
+  await expect(makeInvoiceWithNwc(uri, 21, pool)).resolves.toBe(invoice);
+  await expect(balanceWithNwc(uri, pool)).resolves.toBe(12.2);
+  await expect(makeInvoiceWithNwc(uri, 0.4, pool)).rejects.toThrow("whole number");
+  expect(responses.observed).toBe(false);
 });

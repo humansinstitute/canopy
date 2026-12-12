@@ -32,7 +32,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
     var write by rememberSaveable(settings) { mutableStateOf(settings.write.joinToString("\n")) }
     var blossom by
         rememberSaveable(settings) { mutableStateOf(settings.blossom.joinToString("\n")) }
-    var nwc by rememberSaveable { mutableStateOf("") }
+    var nwc by remember { mutableStateOf("") }
     var wallet by remember {
         mutableStateOf(runCatching { model.storage.secret(key).isNotBlank() }.getOrDefault(false))
     }
@@ -103,6 +103,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
             OutlinedButton(
                 onClick = {
                     model.storage.secret(key, "")
+                    model.wallet.reset()
                     wallet = false
                 }
             ) {
@@ -117,6 +118,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
                         parsed.secret.fill(0)
                         model.storage.secret(key, nwc)
                         nwc = ""
+                        model.wallet.reset()
                         wallet = true
                     }
                         .onFailure { error = it.message }
