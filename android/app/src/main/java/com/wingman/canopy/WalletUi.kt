@@ -6,7 +6,19 @@
 package com.wingman.canopy
 
 import androidx.compose.foundation.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,6 +107,13 @@ fun ZapDialog(model: CanopyModel, event: Event, initial: ZapOffer? = null, onClo
 private fun expiresAt(invoice: LightningInvoice) =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(invoice.expires * 1000))
 
+internal val WalletGold = Color(0xffffbf32)
+private val WalletMuted = Color(0xffb6b5bb)
+private val WalletShape = RoundedCornerShape(18.dp)
+
+@Composable
+private fun walletButton() = ButtonDefaults.buttonColors(containerColor = WalletGold, contentColor = Color.Black)
+
 @Composable
 fun WalletPage(model: CanopyModel, settings: () -> Unit) {
     val account by model.account.collectAsStateWithLifecycle()
@@ -106,122 +125,221 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
     var sendAmount by remember(owner) { mutableStateOf("") }
     var recipient by remember(owner, binding) { mutableStateOf<String?>(null) }
     val state by model.wallet.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var tab by rememberSaveable(owner) { mutableStateOf("Receive") }
+    var tab by remember(owner, binding) { mutableStateOf("Wallet") }
     var raw by remember(owner) { mutableStateOf("") }
     var amount by remember(owner) { mutableStateOf("") }
+    var note by remember(owner) { mutableStateOf("") }
     var error by remember(owner) { mutableStateOf("") }
     val locked = state.busy || resolving
     var review by remember(owner, binding) { mutableStateOf<LightningInvoice?>(null) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Heading("Wallet", "Lightning · Nostr Wallet Connect")
-        if (!connected) {
-            Text("Save an NWC connection in Settings to send and receive sats on this device.")
-            Button(onClick = settings, colors = filledButton()) { Text("Open settings") }
-            return@Column
+    fun go(page: String) {
+        tab = page
+        error = ""
+        review = null
+    }
+    fun reviewInvoice(input: String) {
+        recipient = null
+        review = runCatching { LightningInvoice.parse(input) }.getOrNull()
+        error = if (review == null) "Use an unexpired, fixed whole-sat mainnet Lightning invoice." else ""
+    }
+    fun back() = go(if (tab == "Amount") "Receive" else "Wallet")
+    BackHandler(enabled = tab != "Wallet" && review == null) { if (!locked) back() }
+    var balance by remember(owner, binding) { mutableStateOf<Long?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var checking by remember { mutableStateOf(false) }
+    var balanceError by remember(owner, binding) { mutableStateOf("") }
+    LaunchedEffect(owner, binding, refresh, tab, state.busy) {
+        if (!connected || tab != "Wallet" || state.busy) return@LaunchedEffect
+        checking = true
+        balanceError = ""
+        try {
+            balance = model.wallet.balance(owner, binding)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            balance = null
+            balanceError = "Balance unavailable. Check wallet permissions."
+        } finally {
+            checking = false
         }
-        state.balanceMsat?.let {
-            Text("${satText(it)} sats", style = MaterialTheme.typography.headlineMedium)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !locked, onClick = { error = ""; model.wallet.refresh(owner) }) {
-                Text(if (state.balanceMsat == null) "Balance" else "Refresh")
+    }
+    LaunchedEffect(state.busy, state.invoice) {
+        if (!state.busy && (state.invoice?.expires ?: 0) > now() && tab == "Amount") go("Receive")
+    }
+    val home = tab == "Wallet"
+    LaunchedEffect(tab, state.invoice) {
+        val invoice = state.invoice
+        if (tab == "Receive" && invoice != null) {
+            kotlinx.coroutines.delay((invoice.expires - now()).coerceIn(0, 315360000L) * 1000L)
+            if (invoice.expires <= now() && model.wallet.state.value.invoice === invoice) {
+                model.wallet.clearInvoice()
+                error = "Invoice expired."
             }
-            TextButton(onClick = settings, enabled = !locked) { Text("Settings") }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Receive", "Send", "History").forEach { label ->
-                val selected = tab == label
-                FilledTonalButton(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    colors = if (selected) filledButton() else ButtonDefaults.filledTonalButtonColors(),
-                    enabled = !locked,
-                    onClick = { tab = label; review = null; error = "" },
-                ) { Text(label) }
-            }
-        }
-        if (locked) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        if (state.message.isNotBlank()) Text(state.message, color = Accent)
-        if (tab == "History") {
-            key(owner, binding) { TransactionHistory(model.wallet, owner, binding) }
-        } else if (tab == "Send") {
-            fun reviewInvoice(input: String) {
-                recipient = null
-                review = runCatching { LightningInvoice.parse(input) }.getOrNull()
-                error = if (review == null) "Use an unexpired, fixed whole-sat mainnet Lightning invoice." else ""
-            }
-            key(owner, binding) {
-                ScanInvoiceButton(enabled = !locked) { input ->
-                    if (!locked && model.account.value == owner && model.storage.get(owner, "wallet") == binding) {
-                        raw = input
-                        sendAmount = ""
-                        reviewInvoice(input)
+    }
+    val gold = WalletGold
+    MaterialTheme(colorScheme = darkColorScheme(primary = gold, onPrimary = Color.Black, surface = Color(0xff19191c))) {
+        Surface(Modifier.fillMaxSize(), contentColor = Color.White) {
+            Column(
+                Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff080809), Color(0xff202024))))
+                    .padding(horizontal = if (tab == "Scan") 0.dp else 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (home) Icon(Icons.Outlined.Bolt, null, tint = gold)
+                    else Spacer(Modifier.width(48.dp))
+                    Text(when (tab) {
+                        "Receive" -> "Lightning"
+                        "Amount" -> "Request sats"
+                        "Scan" -> "Scan to pay"
+                        else -> tab
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        color = if (home) gold else Color.White, textAlign = if (home) TextAlign.Start else TextAlign.Center)
+                    if (home) IconButton(onClick = settings, enabled = !locked) {
+                        Icon(Icons.Outlined.Settings, "Wallet settings", tint = WalletMuted)
+                    } else IconButton(onClick = { back() }, enabled = !locked) {
+                        Icon(Icons.Outlined.Close, "Close", tint = WalletMuted)
                     }
                 }
-            }
-            val isAddress = '@' in raw
-            Field("Lightning invoice or address", raw, { if (!locked) { raw = it.take(8050); error = "" } }, 2)
-            if (isAddress) {
-                Field("Amount in sats", sendAmount, { if (!locked) { sendAmount = it.take(20); error = "" } })
-            } else if (raw.isBlank()) Text("Paste a Lightning invoice or enter name@example.com.", color = Muted)
-            Button(
-                colors = filledButton(),
-                enabled = raw.isNotBlank() && !locked,
-                onClick = {
-                    if (isAddress) {
-                        val destination = raw.trim().lowercase()
-                        val sats = sendAmount.toLongOrNull()
-                        if (sats == null || sats !in 1L..2_100_000_000_000_000L) {
-                            error = "Enter a positive whole number of sats."
-                        } else if (!resolving) {
-                            resolving = true
-                            error = ""
-                            scope.launch {
-                                try {
-                                    val bill = model.media.addresses.resolve(destination, sats)
-                                    if (model.account.value == owner && model.storage.get(owner, "wallet") == binding) {
-                                        recipient = destination.replaceFirst(Regex("^lightning:", RegexOption.IGNORE_CASE), "")
-                                        review = bill
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    error = if (e is WalletDenied) e.message.orEmpty() else "Couldn’t verify this address."
-                                } finally { resolving = false }
+                if (locked) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (home) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        if (!connected) {
+                            Text("Connect your wallet", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            Text("Add a Nostr Wallet Connect link to send and receive sats.", Modifier.padding(16.dp),
+                                color = WalletMuted, textAlign = TextAlign.Center)
+                            Button(onClick = settings, colors = walletButton()) { Text("Open settings") }
+                        } else {
+                            Text("Lightning balance", color = WalletMuted)
+                            val value = balance?.let {
+                                java.text.DecimalFormat("#,##0.###", java.text.DecimalFormatSymbols(java.util.Locale.US))
+                                    .format(java.math.BigDecimal.valueOf(it, 3))
+                            } ?: "—"
+                            Text(buildAnnotatedString {
+                                append(value)
+                                withStyle(SpanStyle(fontSize = 20.sp)) { append(" sats") }
+                            }, Modifier.padding(vertical = 12.dp), color = gold, textAlign = TextAlign.Center,
+                                fontSize = when { value.length > 14 -> 21.sp; value.length > 9 -> 30.sp; else -> 44.sp },
+                                lineHeight = 48.sp)
+                            OutlinedIconButton(enabled = !locked && !checking, onClick = { refresh++ }) {
+                                if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = gold, strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.Refresh, "Refresh balance", Modifier.size(20.dp), tint = WalletMuted)
+                            }
+                            if (balanceError.isNotBlank()) Text(balanceError, color = WalletMuted, textAlign = TextAlign.Center)
+                            if (state.message.isNotBlank()) Text(state.message, color = WalletMuted, textAlign = TextAlign.Center)
+                        }
+                    }
+                    if (connected) {
+                        TextButton(onClick = { go("History") }, enabled = !locked) {
+                            Icon(Icons.Outlined.KeyboardArrowUp, null, tint = WalletMuted)
+                            Text("History", color = WalletMuted)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedButton(onClick = { go("Receive") }, enabled = !locked, shape = WalletShape,
+                                border = BorderStroke(1.5.dp, gold), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                                contentPadding = PaddingValues(6.dp)) { Text("Receive", style = MaterialTheme.typography.titleMedium) }
+                            Button(onClick = { raw = ""; sendAmount = ""; go("Scan") }, enabled = !locked, shape = WalletShape,
+                                colors = walletButton(), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                                contentPadding = PaddingValues(6.dp)) {
+                                Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(20.dp))
+                                Text(" Send", style = MaterialTheme.typography.titleMedium)
                             }
                         }
-                    } else {
-                        reviewInvoice(raw)
                     }
-                },
-            ) { Text("Review payment") }
-        } else {
-            val bill = state.invoice
-            if (bill == null) {
-                key(owner, binding) { AddressPanel(model.wallet, owner, binding) }
-                Text("Request a specific amount", style = MaterialTheme.typography.titleMedium)
-                Field("Amount in sats", amount, { if (!locked) { amount = it.take(20); error = "" } })
-                Button(
-                    colors = filledButton(),
-                    enabled = amount.isNotBlank() && !locked,
-                    onClick = {
-                        val sats = amount.toLongOrNull()
-                        if (sats == null || sats !in 1..2_100_000_000_000_000L) error = "Enter a positive whole number of sats."
-                        else { error = ""; model.wallet.receive(owner, sats) }
-                    },
-                ) { Text("Create invoice") }
-            } else {
-                Text("${bill.sats} sats", style = MaterialTheme.typography.headlineMedium)
-                val qr = remember(bill.invoice) { runCatching { qrBitmap(bill.invoice.uppercase()) }.getOrNull() }
-                if (qr != null) Image(qr.asImageBitmap(), "Lightning invoice QR code", Modifier.fillMaxWidth().heightIn(max = 300.dp))
-                Text("Expires ${expiresAt(bill)}", color = Muted)
-                Button(onClick = { copy(context, bill.invoice) }, colors = filledButton()) { Text("Copy invoice") }
-                OutlinedButton(enabled = !locked, onClick = { amount = ""; model.wallet.clearInvoice() }) { Text("New invoice") }
+                } else if (tab == "Scan") {
+                    key(owner, binding) {
+                        WalletScanner(onManual = { go("Send") }) { input ->
+                            if (!locked && tab == "Scan" && model.account.value == owner && model.storage.get(owner, "wallet") == binding) {
+                                go("Send")
+                                raw = input
+                                sendAmount = ""
+                                if ('@' !in input) reviewInvoice(input)
+                            }
+                        }
+                    }
+                } else key(tab) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                        if (state.message.isNotBlank() && tab == "Amount") Text(state.message, color = WalletMuted)
+                        if (tab == "History") {
+                            TransactionHistory(model.wallet, owner, binding)
+                        } else if (tab == "Send") {
+                            TextButton(onClick = { go("Scan") }, enabled = !locked) {
+                                Icon(Icons.Outlined.QrCodeScanner, null)
+                                Text(" Scan QR code")
+                            }
+                            val isAddress = '@' in raw
+                            OutlinedTextField(raw, { raw = it.take(8050); error = "" },
+                                label = { Text("Lightning invoice or address") }, enabled = !locked,
+                                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                            if (isAddress) {
+                                OutlinedTextField(sendAmount, { sendAmount = it.filter(Char::isDigit).take(16); error = "" },
+                                    label = { Text("Amount in sats") }, enabled = !locked, modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                            } else if (raw.isBlank()) Text("Paste a Lightning invoice or enter name@example.com.", color = WalletMuted)
+                            Button(
+                                colors = walletButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                                enabled = raw.isNotBlank() && !locked,
+                                onClick = {
+                                    if (isAddress) {
+                                        val destination = raw.trim().lowercase()
+                                        val sats = sendAmount.toLongOrNull()
+                                        if (sats == null || sats !in 1L..2_100_000_000_000_000L) {
+                                            error = "Enter a positive whole number of sats."
+                                        } else if (!resolving) {
+                                            resolving = true
+                                            error = ""
+                                            scope.launch {
+                                                try {
+                                                    val bill = model.media.addresses.resolve(destination, sats)
+                                                    if (model.account.value == owner && model.storage.get(owner, "wallet") == binding) {
+                                                        recipient = destination.replaceFirst(Regex("^lightning:", RegexOption.IGNORE_CASE), "")
+                                                        review = bill
+                                                    }
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    error = if (e is WalletDenied) e.message.orEmpty() else "Couldn’t verify this address."
+                                                } finally { resolving = false }
+                                            }
+                                        }
+                                    } else {
+                                        reviewInvoice(raw)
+                                    }
+                                },
+                            ) { Text("Review payment") }
+                        } else if (tab == "Amount") {
+                            OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(16); error = "" },
+                                label = { Text("Amount in sats") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                            OutlinedTextField(note, { note = it.take(140) }, label = { Text("Note (optional)") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
+                            Button(colors = walletButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                                enabled = amount.isNotBlank() && !locked, onClick = {
+                                    val sats = amount.toLongOrNull()
+                                    if (sats == null || sats !in 1..2_100_000_000_000_000L) error = "Enter a positive whole number of sats."
+                                    else { error = ""; model.wallet.clearInvoice(); model.wallet.receive(owner, sats, note) }
+                                }) { Text("Create invoice") }
+                        } else {
+                            val bill = state.invoice
+                            if (bill == null || bill.expires <= now()) {
+                                if (bill != null) Text("Invoice expired", color = WalletMuted)
+                                AddressPanel(model.wallet, owner, binding)
+                                OutlinedButton(onClick = { go("Amount") }) {
+                                    Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                                    Text(" Amount / Note")
+                                }
+                            } else {
+                                ReceiveCode(bill.invoice, "${bill.sats} sats", true)
+                                Text("Expires ${expiresAt(bill)}", color = WalletMuted)
+                                TextButton(onClick = { amount = ""; note = ""; model.wallet.clearInvoice() }) { Text("Back to address") }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -238,8 +356,9 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(enabled = !locked, colors = filledButton(), onClick = {
-                    review = null
+                Button(enabled = !locked, colors = walletButton(), onClick = {
+                    balance = null
+                    go("Wallet")
                     raw = ""
                     sendAmount = ""
                     model.wallet.pay(owner, bill, recipient?.lowercase())
@@ -266,8 +385,8 @@ private fun <T> WalletRead(
             Result.failure(e)
         }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+    if (label != "Lightning Address" || result?.isFailure == true) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Color.White)
         TextButton(onClick = { attempt++ }, enabled = result != null) { Text("Reload") }
     }
     val response = result
@@ -275,40 +394,54 @@ private fun <T> WalletRead(
         LinearProgressIndicator(Modifier.fillMaxWidth())
     } else if (response.isFailure) {
         val message = (response.exceptionOrNull() as? WalletDenied)?.message
-        Text(message ?: "Couldn’t load $label. Check the wallet and its relays.", color = Muted)
+        Text(message ?: "Couldn’t load $label. Check the wallet and its relays.", color = WalletMuted)
     } else {
         content(response.getOrThrow())
     }
 }
 
 @Composable
-private fun AddressPanel(wallet: WalletController, owner: String, binding: String) {
+private fun ReceiveCode(value: String, label: String, invoice: Boolean) {
     val context = LocalContext.current
-    WalletRead("Lightning Address", { wallet.address(owner, binding) }) { address ->
-        if (address == null) {
-            Text("No address returned. Register one in your connected wallet or create an invoice below.", color = Muted)
-        } else {
-            val qr = remember(address) { qrBitmap("lightning:$address").asImageBitmap() }
-            Image(qr, "Lightning Address QR code", Modifier.fillMaxWidth().heightIn(max = 200.dp))
-            Text(address, style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { copy(context, address) }) { Text("Copy address") }
+    val qr = remember(value) {
+        runCatching { qrBitmap(if (invoice) value.uppercase() else "lightning:$value").asImageBitmap() }.getOrNull()
+    }
+    if (qr != null) Image(qr, if (invoice) "Lightning invoice QR code" else "Lightning Address QR code",
+        Modifier.widthIn(max = 310.dp).fillMaxWidth(.88f).aspectRatio(1f)
+            .clip(RoundedCornerShape(22.dp)).background(Color.White).padding(10.dp))
+    Text(label, style = MaterialTheme.typography.titleMedium, color = WalletGold, textAlign = TextAlign.Center)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = { copy(context, value) }) {
+            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+            Text(" Copy")
+        }
+        OutlinedButton(onClick = { share(context, value) }) {
+            Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
+            Text(" Share")
         }
     }
-    HorizontalDivider()
+}
+
+@Composable
+private fun AddressPanel(wallet: WalletController, owner: String, binding: String) {
+    WalletRead("Lightning Address", { wallet.address(owner, binding) }) { address ->
+        if (address == null) Text("No address available. Create an invoice below.", color = WalletMuted)
+        else ReceiveCode(address, address, false)
+    }
 }
 
 @Composable
 private fun TransactionHistory(wallet: WalletController, owner: String, binding: String) {
     WalletRead("Recent transactions", { wallet.history(owner, binding) }) { transactions ->
-        if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = Muted)
-        else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = Muted)
+        if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = WalletMuted)
+        else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = WalletMuted)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
         transactions.forEach { tx ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val direction = if (tx.incoming) "Incoming" else "Outgoing"
-                Text("$direction · ${satText(tx.amountMsat)} sats", style = MaterialTheme.typography.titleMedium)
-                Text("${tx.status} · ${formatter.format(Date(tx.created * 1000))}", color = Muted)
-                tx.feesMsat?.takeIf { it > 0 }?.let { Text("Fee · ${satText(it)} sats", color = Muted) }
+                Text("$direction · ${satText(tx.amountMsat)} sats", color = if (tx.incoming) WalletGold else Color.White, style = MaterialTheme.typography.titleMedium)
+                Text("${tx.status} · ${formatter.format(Date(tx.created * 1000))}", color = WalletMuted)
+                tx.feesMsat?.takeIf { it > 0 }?.let { Text("Fee · ${satText(it)} sats", color = WalletMuted) }
             }
             HorizontalDivider()
         }

@@ -8,7 +8,6 @@ import kotlinx.coroutines.launch
 class WalletDenied(message: String) : Exception(message)
 
 data class WalletState(
-    val balanceMsat: Long? = null,
     val invoice: LightningInvoice? = null,
     val busy: Boolean = false,
     val message: String = "",
@@ -46,13 +45,10 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
 
     internal suspend fun history(owner: String, binding: String) = read(owner, binding, model.media::history)
 
-    fun refresh(owner: String) = run(owner) { uri, active ->
-        val balance = model.media.balance(uri, active)
-        mutable.value.copy(balanceMsat = balance, message = "")
-    }
+    internal suspend fun balance(owner: String, binding: String) = read(owner, binding, model.media::balance)
 
-    fun receive(owner: String, sats: Long) = run(owner) { uri, active ->
-        val invoice = model.media.makeInvoice(uri, sats, active)
+    fun receive(owner: String, sats: Long, note: String = "") = run(owner) { uri, active ->
+        val invoice = model.media.makeInvoice(uri, sats, note, active)
         mutable.value.copy(invoice = invoice, message = "Invoice ready. Check your wallet for settlement.")
     }
 
@@ -90,7 +86,7 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
         fun active() = generation == revision && model.account.value == owner &&
             binding.isNotBlank() && model.storage.get(owner, "wallet") == binding
         if (!active()) return
-        mutable.value = mutable.value.copy(busy = true, balanceMsat = null, message = "Waiting for wallet…")
+        mutable.value = mutable.value.copy(busy = true, message = "Waiting for wallet…")
         scope.launch {
             try {
                 val next = block(model.storage.secret(owner), ::active)

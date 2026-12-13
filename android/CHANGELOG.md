@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+A simpler Lightning wallet with a centred balance, separate history, QR-first receiving, optional invoice notes and camera-first sending. Type, paste or choose a QR image, then review before paying.
+
 ## 0.3.9
 
 See total sats and your own contribution on notes. Tap the summary to see amounts by sender, with your row first. Wallet-confirmed zaps from this version stay visible locally even before a public receipt arrives.

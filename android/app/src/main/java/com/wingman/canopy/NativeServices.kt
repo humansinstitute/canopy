@@ -228,9 +228,9 @@ class NativeServices(private val relay: RelayTransport) {
         review.verifyProof(result.optString("preimage"))
     }
 
-    suspend fun makeInvoice(uri: String, sats: Long, authorized: () -> Boolean): LightningInvoice {
+    suspend fun makeInvoice(uri: String, sats: Long, note: String = "", authorized: () -> Boolean): LightningInvoice {
         require(sats in 1..2_100_000_000_000_000L)
-        val params = JSONObject().put("amount", sats * 1000).put("description", "Canopy")
+        val params = JSONObject().put("amount", sats * 1000).put("description", note.trim().take(140).ifBlank { "Canopy" })
         val result = walletRequest(uri, "make_invoice", params, authorized)
         return LightningInvoice.parse(result.getString("invoice")).also { require(it.sats == sats) }
     }

@@ -45,13 +45,19 @@ export async function readProvider(url: URL) {
   return data as Record<string, unknown>;
 }
 
-export async function resolveAddress(raw: string, sats: number) {
+export function parseLightningAddress(raw: string) {
   const address = raw.trim().replace(/^lightning:/i, "").toLowerCase();
   const [name, host, extra] = address.split("@");
   if (extra !== undefined || !name || !host || name.length > 64 || host.length > 253 ||
       !/^[a-z0-9_.-]+(?:\+[a-z0-9_.-]+)?$/.test(name) || name === "." || name === ".." || !domain.test(host)) {
     throw new AddressError("Enter a Lightning address such as name@example.com.");
   }
+  providerUrl(`https://${host}/.well-known/lnurlp/${name}`);
+  return { name, host, address };
+}
+
+export async function resolveAddress(raw: string, sats: number) {
+  const { name, host, address } = parseLightningAddress(raw);
   const amount = sats * 1000;
   if (!Number.isSafeInteger(sats) || sats < 1 || !Number.isSafeInteger(amount)) {
     throw new AddressError("Enter a positive whole number of sats.");

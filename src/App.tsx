@@ -495,7 +495,7 @@ export default function App() {
             </section>
           </>
         ) : route.kind === "wallet" ? (
-          <WalletPage key={pubkey} pubkey={pubkey} connection={nwcConnection} pool={relayPool} onSettings={() => setModal("settings")} />
+          <WalletPage suspended={Boolean(modal)} key={pubkey} pubkey={pubkey} connection={nwcConnection} pool={relayPool} onSettings={() => setModal("settings")} />
         ) : route.kind === "search" ? (
           <SearchPage readRelays={relays.read} mock={Boolean(window.__CANOPY_MOCK__)} onOpenProfile={openProfile} onOpenThread={openThread} cacheStatus={cacheStatus} onRefreshCache={() => { void followingCache?.check(true); }} />
         ) : route.kind === "saved" ? (

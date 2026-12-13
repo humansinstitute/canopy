@@ -41,6 +41,7 @@ it("round trips the private wallet route and validates fixed Lightning amounts a
 it("shows only a matching invoice and locally generated QR", async () => {
   open();
   const expected = invoice();
+  fireEvent.click(screen.getByText("Receive"));
   vi.mocked(makeInvoiceWithNwc).mockResolvedValueOnce(invoice("220n")).mockResolvedValueOnce(expected);
   fireEvent.change(screen.getByLabelText("Amount in sats"), { target: { value: "21" } });
   fireEvent.click(screen.getByText("Create invoice"));
@@ -127,4 +128,32 @@ it("stops before unsafe lookups or callbacks, address mismatches and out of rang
   const unsafe = provider(undefined, "http://pay.example/path");
   await expect(resolveAddress("alice@example.com", 21)).rejects.toThrow(/URL/);
   expect(unsafe).toHaveBeenCalledOnce();
+});
+
+it("displays only the allowed history fields and rejects malformed amounts", async () => {
+  const { transactionRows } = await import("../src/lib/nwc");
+  const raw = { type: "incoming", created_at: 100, amount: 12500, fees_paid: 700, preimage: "never show", invoice: "private" };
+  expect(transactionRows([raw])).toEqual([{ incoming: true, created: 100, sats: 12.5, status: "pending", fee: 0.7 }]);
+  expect(transactionRows([{ ...raw, settled_at: 123 }])[0].status).toBe("settled");
+  expect(transactionRows([{ ...raw, expires_at: 123 }])[0].status).toBe("expired");
+  expect(transactionRows(Array(25).fill(raw))).toHaveLength(20);
+  expect(() => transactionRows([{ ...raw, amount: -1 }])).toThrow();
+  expect(() => transactionRows([{ ...raw, amount: "not a number" }])).toThrow();
+});
+
+it("stops camera tracks even if permission arrives after leaving Send", async () => {
+  const stop = vi.fn();
+  let grant!: (stream: unknown) => void;
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia: () => new Promise(resolve => { grant = resolve; }),
+  }});
+  try {
+    open();
+    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByLabelText("Back to wallet"));
+    grant({ getTracks: () => [{ stop }] });
+    await Promise.resolve();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(payInvoiceWithNwc).not.toHaveBeenCalled();
+  } finally { Reflect.deleteProperty(navigator, "mediaDevices"); }
 });

@@ -1,3 +1,4 @@
+import { parseLightningAddress } from "./lightning-address";
 import { changeSetting, readSetting } from "./settings-state";
 import type { RelayPool } from "applesauce-relay";
 import { nip04, nip44 } from "nostr-tools";
@@ -113,9 +114,9 @@ export async function payInvoiceWithNwc(connectionUri: string, invoice: string, 
 
 export class WalletDeclined extends Error {}
 
-export async function makeInvoiceWithNwc(connectionUri: string, sats: number, pool: NwcPool) {
+export async function makeInvoiceWithNwc(connectionUri: string, sats: number, pool: NwcPool, note = "") {
   if (!Number.isSafeInteger(sats) || sats <= 0 || !Number.isSafeInteger(sats * 1000)) throw new Error("Enter a positive whole number of sats.");
-  const { result } = await walletRequest(connectionUri, pool, "make_invoice", { amount: sats * 1000, description: "Canopy" });
+  const { result } = await walletRequest(connectionUri, pool, "make_invoice", { amount: sats * 1000, description: note.trim().slice(0, 140) || "Canopy" });
   if (typeof result.invoice !== "string") throw new Error("Missing invoice.");
   return result.invoice;
 }
@@ -126,7 +127,39 @@ export async function balanceWithNwc(connectionUri: string, pool: NwcPool) {
   return result.balance / 1000;
 }
 
-async function walletRequest(connectionUri: string, pool: NwcPool, method: "pay_invoice" | "make_invoice" | "get_balance", params: Record<string, unknown>, timeoutMs = RESPONSE_TIMEOUT_MS) {
+export async function addressWithNwc(connectionUri: string, pool: NwcPool) {
+  const { result } = await walletRequest(connectionUri, pool, "get_info", {});
+  if (result.lud16 == null || result.lud16 === "") return;
+  if (typeof result.lud16 !== "string" || result.lud16.includes(":")) throw new Error("Invalid address.");
+  parseLightningAddress(result.lud16);
+  return result.lud16.trim();
+}
+
+function whole(value: unknown) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("Invalid transaction.");
+  return value;
+}
+
+// Keep only fields shown on screen. Wallet responses can also contain invoices and preimages.
+export function transactionRows(raw: unknown) {
+  if (!Array.isArray(raw)) throw new Error("Invalid history.");
+  return raw.slice(0, 20).map(row => {
+    const created = whole(row.created_at);
+    if (created > 253402300799 || !["incoming", "outgoing"].includes(row.type)) throw new Error("Invalid transaction.");
+    const status = !row.state || row.state === "pending"
+      ? row.settled_at > 0 ? "settled" : row.expires_at > 0 && row.expires_at * 1000 <= Date.now() ? "expired" : "pending"
+      : ["settled", "failed", "expired", "accepted"].includes(row.state) ? String(row.state) : "unknown";
+    return { incoming: row.type === "incoming", sats: whole(row.amount) / 1000, created, status,
+      fee: row.fees_paid == null ? undefined : whole(row.fees_paid) / 1000 };
+  }).sort((a, b) => b.created - a.created);
+}
+
+export async function historyWithNwc(connectionUri: string, pool: NwcPool) {
+  const { result } = await walletRequest(connectionUri, pool, "list_transactions", { limit: 20, unpaid: true });
+  return transactionRows(result.transactions);
+}
+
+async function walletRequest(connectionUri: string, pool: NwcPool, method: "pay_invoice" | "make_invoice" | "get_balance" | "get_info" | "list_transactions", params: Record<string, unknown>, timeoutMs = RESPONSE_TIMEOUT_MS) {
   const connection = parseNwcConnection(connectionUri);
   const secretKey = hexToBytes(connection.secret);
   const clientPubkey = getPublicKey(secretKey);

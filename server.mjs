@@ -22,7 +22,7 @@ const mime = {
 function applyHeaders(response) {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
   response.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self' https: wss: ws:; img-src 'self' https: data:; media-src 'self' https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-ancestors 'self'");
 }
 
