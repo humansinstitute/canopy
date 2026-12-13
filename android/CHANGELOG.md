@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+Improve zap compatibility with Breez, Blitz, Cake, Nostrich, Club Orange and LNAddress. Show specific errors when an invoice omits the zap request hash or returns a different one.
+
 ## 0.3.6
 
 Export or clear the last 50 zap attempts from Settings. See where a zap stopped without sharing wallet credentials, invoices, addresses, amounts or comments.

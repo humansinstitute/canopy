@@ -74,11 +74,19 @@ class LightningAddressClient(http: OkHttpClient) {
         .callTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private suspend fun fetch(url: HttpUrl): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun fetch(url: HttpUrl, discovery: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         require(url.toString().length <= 16384)
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .header("User-Agent", "Canopy/${BuildConfig.VERSION_NAME}").build()
-        client.newCall(request).execute().use { response ->
+        val redirect = url.newBuilder().port(42321).build()
+        val first = client.newCall(request).execute()
+        // Only LNAddress discovery may move to its observed service port.
+        val response = if (discovery && url.host == "lnaddress.com" && first.code == 303 &&
+            first.headers.values("Location") == listOf(redirect.toString())) {
+            first.close()
+            client.newCall(request.newBuilder().url(redirect).build()).execute()
+        } else first
+        response.use {
             require(response.code == 200)
             val bytes = response.body.byteStream().readBounded(65537)
             require(bytes.size <= 65536)
@@ -99,7 +107,7 @@ class LightningAddressClient(http: OkHttpClient) {
         if (sats !in 1L..2_100_000_000_000_000L) throw WalletDenied("Enter a positive whole number of sats.")
         val amount = sats * 1000
         trace?.step = ZapStep.PROVIDER_LOOKUP
-        val info = try { fetch(endpoint) } catch (e: Exception) {
+        val info = try { fetch(endpoint, discovery = true) } catch (e: Exception) {
             if (e is CancellationException) throw e
             throw WalletDenied("Couldn’t read the Lightning address. Check the address and provider.")
         }
@@ -107,6 +115,7 @@ class LightningAddressClient(http: OkHttpClient) {
         trace?.step = ZapStep.PROVIDER_METADATA
         val metadata: String
         val wosDescription: String?
+        val lnAddress: Boolean
         try {
             require(info.getString("tag") == "payRequest")
             val min = info.integer("minSendable")
@@ -118,6 +127,17 @@ class LightningAddressClient(http: OkHttpClient) {
             val entries = JSONArray(metadata)
             val local = endpoint.pathSegments.last()
             val addresses = setOf("$local@${endpoint.host}", "${local.substringBefore('+')}@${endpoint.host}")
+            val rawCallback = info.getString("callback")
+            lnAddress = endpoint.host == "lnaddress.com" &&
+                Regex("https://lnaddress[.]com:42321/lnurlp/callback/[0-9a-f]{32}").matches(rawCallback)
+            require(rawCallback.length <= 4096 && (safeHttps(rawCallback) || lnAddress))
+            callback = rawCallback.toHttpUrl()
+            requirePublicDomain(callback.host)
+            // Club Orange resolves public names to a Spark account on its own subdomain.
+            val clubId = if (zap != null && endpoint.host == "cluborange.org")
+                Regex("https://pay-spark[.]cluborange[.]org/lnurlp/([0-9a-f]{24})/invoice")
+                    .matchEntire(rawCallback)?.groupValues?.get(1)
+            else null
             var descriptions = 0
             var text = ""
             var exactIdentifier = false
@@ -127,17 +147,15 @@ class LightningAddressClient(http: OkHttpClient) {
                 when (pair.getString(0)) {
                     "text/plain" -> { descriptions++; text = pair.getString(1) }
                     "text/identifier" -> {
-                        require(pair.getString(1).lowercase() in addresses)
+                        val identifier = pair.getString(1).lowercase()
+                        require(identifier in addresses ||
+                            (clubId != null && identifier == "$clubId@pay-spark.cluborange.org"))
                         if (pair.getString(1) == "$local@${endpoint.host}") exactIdentifier = true
                     }
                     "text/email" -> require(pair.getString(1).lowercase() in addresses)
                 }
             }
             require(descriptions == 1)
-            val rawCallback = info.getString("callback")
-            require(rawCallback.length <= 4096 && safeHttps(rawCallback))
-            callback = rawCallback.toHttpUrl()
-            requirePublicDomain(callback.host)
             // Only direct WoS payments can bind the recipient via a BOLT11 d tag.
             wosDescription = text.takeIf {
                 zap == null && endpoint.host == "walletofsatoshi.com" &&
@@ -152,10 +170,14 @@ class LightningAddressClient(http: OkHttpClient) {
         }
         val lnurl = Bech32.encodeBytes("lnurl", endpoint.toString().toByteArray(), Bech32.Encoding.Bech32)
         trace?.step = ZapStep.ZAP_SUPPORT
-        if (zap != null && (info.opt("allowsNostr") != true || !hexKey.matches(info.optString("nostrPubkey"))))
+        val providerKey = info.optString("nostrPubkey")
+        val compressed = lnAddress && Regex("0[23][0-9a-f]{64}").matches(providerKey) &&
+            runCatching { fr.acinq.secp256k1.Secp256k1.pubkeyParse(providerKey.bytes()) }.isSuccess
+        if (zap != null && (info.opt("allowsNostr") != true || !(hexKey.matches(providerKey) || compressed)))
             throw WalletDenied("Lightning provider does not support Nostr zaps.")
         trace?.step = ZapStep.SIGNING
-        val signed = zap?.invoke(lnurl)?.json()?.toString()
+        // Android JSONObject escapes slashes. Send compact JSON and verify exactly those bytes.
+        val signed = zap?.invoke(lnurl)?.json()?.toString()?.replace("\\/", "/")
         trace?.step = ZapStep.CALLBACK
         val url = callback.newBuilder().addQueryParameter("amount", amount.toString()).apply {
             if (signed != null) addQueryParameter("nostr", signed).addQueryParameter("lnurl", lnurl)
@@ -168,14 +190,19 @@ class LightningAddressClient(http: OkHttpClient) {
             require(bill.sats == sats)
             if (bill.descriptionHash != null) {
                 trace?.step = ZapStep.REQUEST_HASH_MISMATCH
-                require(bill.descriptionHash == sha256((signed ?: metadata).toByteArray()).hex())
+                if (bill.descriptionHash != sha256((signed ?: metadata).toByteArray()).hex()) {
+                    if (signed != null) throw WalletDenied("Invoice hash doesn’t match the signed zap. No payment sent.")
+                    throw WalletDenied("Invoice hash doesn’t match the address metadata.")
+                }
             } else {
                 trace?.step = ZapStep.MISSING_REQUEST_HASH
+                if (signed != null) throw WalletDenied("Provider omitted the zap request hash. No payment sent.")
                 require(wosDescription != null && bill.description == wosDescription)
             }
             return bill
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            if (e is WalletDenied) throw e
             throw WalletDenied("Couldn’t verify the provider’s invoice, amount, expiry and recipient.")
         }
     }
