@@ -98,5 +98,14 @@ test("centered wallet, history, shareable QR, camera and photo review without pa
   await click("Cancel");
   await page.getByLabel("QR code photo").setInputFiles({name: "qr.png", mimeType: "image/png", buffer: code});
   await expect(page.getByText("Pay 21 sats?")).toBeVisible();
+  await click("Cancel");
+  await click("Back to wallet");
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Blocked", "NotAllowedError"); }; });
+  await click("Send");
+  await expect(page.getByRole("button", {name: "Camera"})).toBeVisible();
+  const capture = page.getByLabel("Capture payment QR");
+  await expect(capture).toHaveAttribute("capture", "environment");
+  await capture.setInputFiles({name: "camera.png", mimeType: "image/png", buffer: code});
+  await expect(page.getByText("Pay 21 sats?")).toBeVisible();
   expect(requests).not.toContain("pay_invoice");
 });

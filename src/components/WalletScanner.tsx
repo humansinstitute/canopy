@@ -43,6 +43,8 @@ interface Props {
 export function WalletScanner({ onRead, onManual, onScan, scanning, disabled }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const capture = useRef<HTMLInputElement>(null);
+  const [photoOnly, setPhotoOnly] = useState(() => !navigator.mediaDevices?.getUserMedia);
   const [live, setLive] = useState(false);
   const callbacks = useRef({ onRead, onManual });
   callbacks.current = { onRead, onManual };
@@ -81,7 +83,10 @@ export function WalletScanner({ onRead, onManual, onScan, scanning, disabled }: 
         }
         void scan();
       } catch {
-        if (current === generation.current) callbacks.current.onManual("Camera unavailable. Paste a payment or choose a photo.");
+        if (current === generation.current) {
+          setPhotoOnly(true);
+          callbacks.current.onManual("Live scanning unavailable. Take a QR photo, choose an image or paste.");
+        }
       }
     }
     setLive(false);
@@ -115,9 +120,14 @@ export function WalletScanner({ onRead, onManual, onScan, scanning, disabled }: 
       <p>{live ? "Scan a Lightning QR code" : "Waiting for camera…"}</p>
     </div>}
     <div className="wallet-tools">
-      <button disabled={disabled} onClick={() => scanning ? onManual() : onScan()}><WalletIcon name={scanning ? "keyboard" : "camera"}/>{scanning ? "Type" : "Scan"}</button>
+      <button disabled={disabled} onClick={() => scanning ? onManual() : photoOnly ? capture.current?.click() : onScan()}><WalletIcon name={scanning ? "keyboard" : "camera"}/>{scanning ? "Type" : photoOnly ? "Camera" : "Scan"}</button>
       <button disabled={disabled} onClick={() => read()}><WalletIcon name="paste"/>Paste</button>
       <button disabled={disabled} onClick={() => file.current?.click()}><WalletIcon name="photo"/>Photo</button>
+      <input hidden type="file" aria-label="Capture payment QR" accept="image/*" capture="environment" ref={capture} onChange={e => {
+        const photo = e.target.files?.[0];
+        e.target.value = "";
+        if (photo) void read(photo);
+      }} />
       <input hidden type="file" aria-label="QR code photo" accept="image/png,image/jpeg,image/webp" ref={file} onChange={e => {
         const photo = e.target.files?.[0];
         e.target.value = "";
