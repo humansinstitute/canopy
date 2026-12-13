@@ -59,4 +59,27 @@ class LightningAddressTest {
             assertThrows(WalletDenied::class.java) { lookup(fixtureInfo().put("callback", url)) }
         }
     }
+
+    @Test
+    fun walletOfSatoshiDirectDescription() {
+        val text = "Wallet of Satoshi: alice"
+        fun checkBill(desc: String = text, host: String = "livingroomofsatoshi.com", meta: String = text, plain: Boolean = true) = runBlocking {
+            val info = fixtureInfo()
+                .put("metadata", """[["text/plain","$meta"],["text/identifier","alice@walletofsatoshi.com"]]""")
+                .put("callback", "https://$host/api/v1/lnurl/payreq/00000000-0000-4000-8000-000000000000")
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val result = if (request.url.host == "walletofsatoshi.com") info
+                    else JSONObject().put("pr", fixtureInvoice(desc, 1, plain = plain))
+                fixtureResponse(request, result.toString())
+            }.build()
+            LightningAddressClient(client).resolve("alice@walletofsatoshi.com", 21)
+        }
+        assertEquals(21L, checkBill().sats)
+        assertThrows(WalletDenied::class.java) { checkBill("Wallet of Satoshi: bob") }
+        assertThrows(WalletDenied::class.java) { checkBill(host = "pay.example") }
+        assertThrows(WalletDenied::class.java) { checkBill(meta = "different") }
+        assertThrows(WalletDenied::class.java) { checkBill(plain = false) }
+        assertThrows(WalletDenied::class.java) { lookup(bill = fixtureInvoice(text, 1, plain = true)) }
+    }
 }

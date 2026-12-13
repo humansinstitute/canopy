@@ -102,6 +102,7 @@ class LightningAddressClient(http: OkHttpClient) {
         }
         val callback: HttpUrl
         val metadata: String
+        val wosDescription: String?
         try {
             require(info.getString("tag") == "payRequest")
             val min = info.integer("minSendable")
@@ -114,12 +115,18 @@ class LightningAddressClient(http: OkHttpClient) {
             val local = endpoint.pathSegments.last()
             val addresses = setOf("$local@${endpoint.host}", "${local.substringBefore('+')}@${endpoint.host}")
             var descriptions = 0
+            var text = ""
+            var exactIdentifier = false
             for (i in 0 until entries.length()) {
                 val pair = entries.getJSONArray(i)
                 require(pair.get(0) is String && pair.get(1) is String)
                 when (pair.getString(0)) {
-                    "text/plain" -> descriptions++
-                    "text/email", "text/identifier" -> require(pair.getString(1).lowercase() in addresses)
+                    "text/plain" -> { descriptions++; text = pair.getString(1) }
+                    "text/identifier" -> {
+                        require(pair.getString(1).lowercase() in addresses)
+                        if (pair.getString(1) == "$local@${endpoint.host}") exactIdentifier = true
+                    }
+                    "text/email" -> require(pair.getString(1).lowercase() in addresses)
                 }
             }
             require(descriptions == 1)
@@ -127,6 +134,13 @@ class LightningAddressClient(http: OkHttpClient) {
             require(rawCallback.length <= 4096 && safeHttps(rawCallback))
             callback = rawCallback.toHttpUrl()
             requirePublicDomain(callback.host)
+            // Only direct WoS payments can bind the recipient via a BOLT11 d tag.
+            wosDescription = text.takeIf {
+                zap == null && endpoint.host == "walletofsatoshi.com" &&
+                    callback.host == "livingroomofsatoshi.com" &&
+                    Regex("/api/v1/lnurl/payreq/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}").matches(callback.encodedPath) &&
+                    exactIdentifier && text == "Wallet of Satoshi: $local"
+            }
             require(callback.fragment == null && callback.queryParameterNames.none { it.lowercase() in setOf("amount", "nostr", "lnurl") })
         } catch (e: Exception) {
             if (e is WalletDenied) throw e
@@ -142,11 +156,15 @@ class LightningAddressClient(http: OkHttpClient) {
         try {
             val bill = LightningInvoice.parse(fetch(url).getString("pr"))
             require(bill.sats == sats)
-            require(bill.descriptionHash == sha256((signed ?: metadata).toByteArray()).hex())
+            if (bill.descriptionHash != null) {
+                require(bill.descriptionHash == sha256((signed ?: metadata).toByteArray()).hex())
+            } else {
+                require(wosDescription != null && bill.description == wosDescription)
+            }
             return bill
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            throw WalletDenied("Couldn’t verify the provider’s invoice, amount, expiry and description hash.")
+            throw WalletDenied("Couldn’t verify the provider’s invoice, amount, expiry and recipient.")
         }
     }
 }

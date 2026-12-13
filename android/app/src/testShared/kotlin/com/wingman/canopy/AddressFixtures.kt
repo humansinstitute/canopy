@@ -10,17 +10,18 @@ import org.json.JSONObject
 const val fixtureMetadata = """[["text/plain","Fixture"],["text/identifier","pete@pay.example"]]"""
 
 // 21 sats, synthetic hash and placeholder signature. Only used by the controlled wallet.
-fun fixtureInvoice(description: String, preimage: Byte, at: Long = now()): String {
+fun fixtureInvoice(description: String, preimage: Byte, at: Long = now(), plain: Boolean = false): String {
     val words = ArrayList<Byte>()
     for (i in 6 downTo 0) words.add(((at ushr (i * 5)) and 31).toByte())
     fun field(tag: Byte, digest: ByteArray) {
         words.add(tag)
-        words.add(1)
-        words.add(20)
-        words.addAll(Bech32.eight2five(digest))
+        val data = Bech32.eight2five(digest)
+        words.add((data.size / 32).toByte())
+        words.add((data.size % 32).toByte())
+        words.addAll(data)
     }
     field(1, sha256(ByteArray(32) { preimage }))
-    field(23, sha256(description.toByteArray()))
+    if (plain) field(13, description.toByteArray()) else field(23, sha256(description.toByteArray()))
     repeat(104) { words.add(0) }
     return Bech32.encode("lnbc210n", words, Bech32.Encoding.Bech32)
 }

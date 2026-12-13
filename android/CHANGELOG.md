@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+Fix Lightning Address payments to Wallet of Satoshi. Canopy checks the recipient in the invoice description before showing the payment review. Zap verification stays unchanged.
+
 ## 0.3.3
 
 Pay a Lightning address from Wallet → Send. Enter a name and domain, choose an amount in sats and review the recipient and amount before confirming. Fixed invoices still work. Canopy checks the provider’s invoice against the requested amount and metadata. Zaps now verify the signed request and payment proof, with safeguards against duplicate attempts after an uncertain result.
