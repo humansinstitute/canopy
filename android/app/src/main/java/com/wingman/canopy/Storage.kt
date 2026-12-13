@@ -31,7 +31,7 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
     suspend fun load(): List<Event> =
         withContext(Dispatchers.IO) {
             readableDatabase
-                .rawQuery("SELECT json FROM events ORDER BY time DESC LIMIT ${NOTES + REACTIONS + OTHER}", null)
+                .rawQuery("SELECT json FROM events ORDER BY time DESC LIMIT ${NOTES + REACTIONS + ZAPS + OTHER}", null)
                 .use { c ->
                     buildList {
                         while (c.moveToNext()) runCatching {
@@ -68,7 +68,10 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
                     "DELETE FROM events WHERE kind=7 AND id NOT IN (SELECT id FROM events WHERE kind=7 ORDER BY time DESC LIMIT $REACTIONS)"
                 )
                 db.execSQL(
-                    "DELETE FROM events WHERE kind NOT IN (1,7) AND id NOT IN (SELECT id FROM events WHERE kind NOT IN (1,7) ORDER BY time DESC LIMIT $OTHER)"
+                    "DELETE FROM events WHERE kind=9735 AND id NOT IN (SELECT id FROM events WHERE kind=9735 ORDER BY time DESC LIMIT $ZAPS)"
+                )
+                db.execSQL(
+                    "DELETE FROM events WHERE kind NOT IN (1,7,9735) AND id NOT IN (SELECT id FROM events WHERE kind NOT IN (1,7,9735) ORDER BY time DESC LIMIT $OTHER)"
                 )
                 db.setTransactionSuccessful()
             } finally {
@@ -83,6 +86,7 @@ class EventCache(context: Context) : SQLiteOpenHelper(context, "public-events.db
 
     companion object {
         const val NOTES = 21256
+        const val ZAPS = 3000
         const val REACTIONS = 6000
         const val OTHER = 2744
     }

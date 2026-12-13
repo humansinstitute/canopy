@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+See total sats and your own contribution on notes. Tap the summary to see amounts by sender, with your row first. Wallet-confirmed zaps from this version stay visible locally even before a public receipt arrives.
+
 ## 0.3.8
 
 Review zaps to Primal, YakiHonne, Minibits and ZEUS Pay when their invoices lack a matching zap request hash. Confirm the amount and Lightning address each time or cancel without paying.

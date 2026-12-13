@@ -356,6 +356,7 @@ fun NoteCard(
             if (warning != null) TextButton(onClick = { revealed = false }) { Text("Hide content") }
         }
         val account = accountUi
+        NoteZapSummary(model, event, account, onProfile)
         if (groups.isNotEmpty())
             ReactionChips(groups, disabled = account == null || busyUi) { model.react(event, it) }
         if (account == null) TextButton(onClick = model::login) { Text("Log in to interact") }
@@ -715,4 +716,64 @@ fun RichText(
             Text(annotated, style = style, inlineContent = inline)
         }
     else Text(annotated, style = style, inlineContent = inline)
+}
+
+@Composable
+fun NoteZapSummary(model: CanopyModel, event: Event, owner: String?, onProfile: (String) -> Unit) {
+    val local by model.paidNotes.collectAsStateWithLifecycle()
+    val receipts by model.receiptNotes.collectAsStateWithLifecycle()
+    val shares = remember(event.id, owner, local[event.id], receipts[event.id]) {
+        zapShares(event, owner, local[event.id].orEmpty(), receipts[event.id].orEmpty())
+    }
+    if (shares.isEmpty()) return
+    var open by rememberSaveable(event.id, owner) { mutableStateOf(false) }
+    val total = shares.sumOf { it.sats }
+    val mine = shares.firstOrNull { owner != null && it.sender == owner }
+    FlowRow(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "See zap amounts") { open = true }
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Bolt, null, tint = Palette.attn, modifier = Modifier.size(20.dp))
+            Text("$total sats", color = Palette.attn, style = MaterialTheme.typography.titleSmall)
+        }
+        if (mine != null) Text("You · ${mine.sats} sats", color = Accent, style = MaterialTheme.typography.titleSmall)
+        Text("Details ›", color = Muted, style = MaterialTheme.typography.labelLarge)
+    }
+    if (open) {
+        LaunchedEffect(shares) {
+            try { model.zapNames(shares.mapNotNull { it.sender }) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* Public keys remain available offline. */ }
+        }
+        val profiles by model.events.collectAsStateWithLifecycle()
+        FullDialog("Zaps · $total sats", { open = false }) {
+            Text("Includes public receipts found on your relays and payments confirmed by your connected wallet on this device. Public receipts alone don’t prove settlement.", color = Muted)
+            shares.forEach { share ->
+                val sender = share.sender
+                val me = owner != null && owner == sender
+                val name = when {
+                    me -> "You"
+                    sender == null -> "Anonymous"
+                    else -> remember(profiles, sender) { model.name(sender) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = sender != null) {
+                        sender?.let { open = false; onProfile(it) }
+                    }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(name, color = if (me) Accent else LocalContentColor.current, maxLines = 2)
+                        val count = if (share.count == 1) "1 zap" else "${share.count} zaps"
+                        Text(if (sender == null || me || name == short(sender)) count else "$count · ${short(sender)}",
+                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("${share.sats} sats", color = Palette.attn, style = MaterialTheme.typography.titleMedium)
+                }
+                HorizontalDivider(color = Palette.border)
+            }
+        }
+    }
 }

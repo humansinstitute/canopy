@@ -41,6 +41,8 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     val showReplies = MutableStateFlow(storage.get("device", "showReplies", "true") != "false")
     val recentReactions = MutableStateFlow(reactionsFromJson(storage.get("device", "recentReactions", "[]")))
     /** Kind 7 reactions grouped by reacted note (NIP-25 last e tag), rebuilt after each store flush. */
+    val paidNotes = MutableStateFlow<Map<String, List<NoteZap>>>(emptyMap())
+    val receiptNotes = MutableStateFlow<Map<String, List<NoteZap>>>(emptyMap())
     val reactions = MutableStateFlow<Map<String, List<Event>>>(emptyMap())
     val customEmoji = MutableStateFlow<List<CustomEmoji>>(emptyList())
     private var visible = false
@@ -70,6 +72,18 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                     }
             if (initialGeneration == accountGeneration) select(account.value)
             initialized.value = true
+        }
+        viewModelScope.launch {
+            val parsed = mutableMapOf<String, NoteZap?>()
+            events.map { rows -> rows.filter { it.kind == 9735 } }.distinctUntilChanged().collect { receipts ->
+                receiptNotes.value = withContext(Dispatchers.Default) {
+                    parsed.keys.retainAll(receipts.mapTo(mutableSetOf()) { it.id })
+                    receipts.mapNotNull { receipt ->
+                        if (receipt.id !in parsed) parsed[receipt.id] = receiptZap(receipt)
+                        parsed[receipt.id]
+                    }.groupBy { it.note }
+                }
+            }
         }
         viewModelScope.launch { events.combine(account) { _, _ -> }.collect { derive() } }
     }
@@ -121,6 +135,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         subscriptions.forEach { it() }
         subscriptions.clear()
         wallet.reset()
+        paidNotes.value = key?.let { storage.paidZaps(it).groupBy(NoteZap::note) }.orEmpty()
         account.value = key
         zapReview.value?.answer?.complete(false)
         zapOffer.value = null
@@ -305,11 +320,13 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 .sortedWith(compareByDescending<Event> { it.createdAt }.thenBy { it.id })
                 .let { sorted ->
                     var notes = 0
+                    var zapCount = 0
                     var reactionCount = 0
                     var other = 0
                     sorted.filter {
                         when (it.kind) {
                             1 -> ++notes <= EventCache.NOTES
+                            9735 -> ++zapCount <= EventCache.ZAPS
                             7 -> ++reactionCount <= EventCache.REACTIONS
                             else -> ++other <= EventCache.OTHER
                         }
@@ -389,7 +406,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             if (liveIds.isNotEmpty())
                 reactionLive =
                     transport.subscribe(
-                        listOf(filter(listOf(7), tag = "e" to liveIds, limit = 250, since = now() - 5)),
+                        listOf(filter(listOf(7, 9735), tag = "e" to liveIds, limit = 250, since = now() - 5)),
                         ::ingest,
                         targets = targets,
                     )
@@ -402,7 +419,8 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
             chunk.forEach { reactionFetched["$relays|$it"] = time }
             viewModelScope.launch {
                 val result = transport.fetchResult(
-                    listOf(filter(listOf(7), tag = "e" to chunk, limit = 500)),
+                    listOf(filter(listOf(7), tag = "e" to chunk, limit = 500),
+                        filter(listOf(9735), tag = "e" to chunk, limit = 500)),
                     targets = targets,
                 )
                 result.events.forEach(::ingest)
@@ -417,6 +435,12 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    suspend fun zapNames(keys: List<String>) {
+        val known = events.value.filter { it.kind == 0 }.mapTo(mutableSetOf()) { it.pubkey }
+        val missing = keys.filterNot { it in known }.take(100)
+        if (missing.isNotEmpty()) fetch(listOf(filter(listOf(0), missing, limit = 100))).forEach(::ingest)
     }
 
     fun setDisplay(value: DisplayPreferences) {
@@ -617,7 +641,11 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                     error("Zap payment status unknown. Check your wallet before retrying.")
                 }
                 trace.step = if (reviewed) ZapStep.REVIEWED_PAYMENT_CONFIRMED else ZapStep.PAYMENT_CONFIRMED
-                message.value = "Wallet confirmed payment."
+                val paid = NoteZap(event.id, event.pubkey, key, invoice.paymentHash, invoice.sats)
+                val saved = runCatching { storage.recordZap(key, paid) }.getOrNull()
+                if (account.value == key && saved != null) paidNotes.value = saved.groupBy(NoteZap::note)
+                message.value = if (saved != null) "Wallet confirmed payment."
+                    else "Payment confirmed. Couldn’t save the local zap record."
                 onPaid()
             }
         } finally {
