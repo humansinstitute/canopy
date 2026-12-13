@@ -98,6 +98,7 @@ class LightningAddressClient(http: OkHttpClient) {
         raw: String,
         sats: Long,
         trace: ZapTrace? = null,
+        review: (suspend (String, Long) -> Boolean)? = null,
         zap: (suspend (String) -> Event)? = null,
     ): LightningInvoice {
         trace?.step = ZapStep.ADDRESS
@@ -116,6 +117,8 @@ class LightningAddressClient(http: OkHttpClient) {
         val metadata: String
         val wosDescription: String?
         val lnAddress: Boolean
+        var exactIdentifier = false
+        var text = ""
         try {
             require(info.getString("tag") == "payRequest")
             val min = info.integer("minSendable")
@@ -139,8 +142,6 @@ class LightningAddressClient(http: OkHttpClient) {
                     .matchEntire(rawCallback)?.groupValues?.get(1)
             else null
             var descriptions = 0
-            var text = ""
-            var exactIdentifier = false
             for (i in 0 until entries.length()) {
                 val pair = entries.getJSONArray(i)
                 require(pair.get(0) is String && pair.get(1) is String)
@@ -188,6 +189,15 @@ class LightningAddressClient(http: OkHttpClient) {
             val bill = LightningInvoice.parse(rawInvoice)
             trace?.step = ZapStep.AMOUNT_MISMATCH
             require(bill.sats == sats)
+            if (signed != null && review != null &&
+                bill.descriptionHash != sha256(signed.toByteArray()).hex() &&
+                reviewableZap(endpoint, callback, providerKey, exactIdentifier, text, bill)) {
+                trace?.step = ZapStep.REVIEW_CANCELLED
+                if (!review("${endpoint.pathSegments.last()}@${endpoint.host}", bill.sats))
+                    throw WalletDenied("Zap cancelled. No payment sent.")
+                if (bill.expires <= now()) throw WalletDenied("Invoice expired. No payment sent.")
+                return bill
+            }
             if (bill.descriptionHash != null) {
                 trace?.step = ZapStep.REQUEST_HASH_MISMATCH
                 if (bill.descriptionHash != sha256((signed ?: metadata).toByteArray()).hex()) {

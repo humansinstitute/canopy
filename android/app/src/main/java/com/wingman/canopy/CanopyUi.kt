@@ -472,6 +472,8 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
     if (zap != null) ZapDialog(model, zap!!, onClose = { zap = null })
     if (zapOffer != null && zapOffer!!.account == account)
         ZapDialog(model, zapOffer!!.event, initial = zapOffer, onClose = { model.zapOffer.value = null })
+    val review by model.zapReview.collectAsStateWithLifecycle()
+    review?.let { ZapReviewDialog(it) }
     if (displaySheet) DisplaySheet(model) { displaySheet = false }
     if (accountMenu)
         AccountSheet(

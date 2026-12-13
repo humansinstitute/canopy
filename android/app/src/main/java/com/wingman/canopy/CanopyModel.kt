@@ -28,6 +28,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     val events = MutableStateFlow<List<Event>>(emptyList())
     val settings = MutableStateFlow(NetworkSettings())
     val message = MutableStateFlow<String?>(null)
+    val zapReview = MutableStateFlow<ZapReview?>(null)
     val zapOffer = MutableStateFlow<ZapOffer?>(null)
     val busy = MutableStateFlow(false)
     val loading = MutableStateFlow(true)
@@ -121,6 +122,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         subscriptions.clear()
         wallet.reset()
         account.value = key
+        zapReview.value?.answer?.complete(false)
         zapOffer.value = null
         if (key != null) storage.remember(key)
         draft.value = key?.let { storage.get(it, "draft") } ?: ""
@@ -562,15 +564,31 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 fetch(listOf(filter(listOf(0), listOf(event.pubkey)))).forEach(::ingest)
                 flush()
             }
+            val recipient = profile(event.pubkey)
+            val address = recipient.optString("lud16")
+            fun unchanged() = account.value == key && generation == accountGeneration &&
+                storage.get(key, "wallet") == walletBinding && profile(event.pubkey).optString("lud16") == address
+            var reviewed = false
             val invoice =
                 media.invoice(
                     event,
-                    profile(event.pubkey),
+                    recipient,
                     amount,
                     text,
                     key,
                     settings.value.read,
                     trace,
+                    { destination, value ->
+                        if (!unchanged()) throw WalletDenied("Account, address or wallet changed. Zap cancelled.")
+                        val request = ZapReview(destination, value, walletBinding.isNotBlank())
+                        zapReview.value = request
+                        try {
+                            reviewed = withTimeoutOrNull(120_000) { request.answer.await() } == true
+                            reviewed && unchanged()
+                        } finally {
+                            zapReview.compareAndSet(request, null)
+                        }
+                    },
                     signer::sign,
                 )
             trace.step = ZapStep.ACCOUNT_OR_WALLET
@@ -578,17 +596,18 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 "Account changed; zap cancelled."
             }
             require(storage.get(key, "wallet") == walletBinding) { "Wallet changed. Zap cancelled." }
+            require(unchanged()) { "Lightning address changed. Zap cancelled." }
             val offer = ZapOffer(event, invoice.invoice, amount, text, key)
             val wallet = storage.secret(key)
             if (wallet.isBlank()) {
-                trace.step = ZapStep.EXTERNAL_INVOICE_READY
+                trace.step = if (reviewed) ZapStep.REVIEWED_EXTERNAL_INVOICE else ZapStep.EXTERNAL_INVOICE_READY
                 if (onInvoice != null) onInvoice(offer) else zapOffer.value = offer
                 message.value = "Invoice ready. Open your wallet to pay; no payment is confirmed yet."
             } else {
                 try {
                     trace.step = ZapStep.WALLET_REQUEST
                     this.wallet.sendOnce(wallet, invoice, "zap:$key:${event.id}:$amount") {
-                        account.value == key && generation == accountGeneration && storage.get(key, "wallet") == walletBinding
+                        unchanged()
                     }
                 } catch (e: WalletDenied) {
                     trace.step = ZapStep.WALLET_DENIED
@@ -597,7 +616,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                     trace.step = ZapStep.PAYMENT_UNKNOWN
                     error("Zap payment status unknown. Check your wallet before retrying.")
                 }
-                trace.step = ZapStep.PAYMENT_CONFIRMED
+                trace.step = if (reviewed) ZapStep.REVIEWED_PAYMENT_CONFIRMED else ZapStep.PAYMENT_CONFIRMED
                 message.value = "Wallet confirmed payment."
                 onPaid()
             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.8
+
+Review zaps to Primal, YakiHonne, Minibits and ZEUS Pay when their invoices lack a matching zap request hash. Confirm the amount and Lightning address each time or cancel without paying.
+
 ## 0.3.7
 
 Improve zap compatibility with Breez, Blitz, Cake, Nostrich, Club Orange and LNAddress. Show specific errors when an invoice omits the zap request hash or returns a different one.

@@ -57,7 +57,7 @@ fun ZapDialog(model: CanopyModel, event: Event, initial: ZapOffer? = null, onClo
             },
         )
         Text(
-            "A connected NWC wallet pays this amount after Amber approves. Otherwise, open the returned invoice in your external wallet.",
+            "After Amber approves, your connected wallet pays verified zaps. Some providers require another confirmation. Without a connection, use an external wallet.",
             color = Muted,
         )
         Button(colors = filledButton(),
@@ -313,4 +313,27 @@ private fun TransactionHistory(wallet: WalletController, owner: String, binding:
             HorizontalDivider()
         }
     }
+}
+
+@Composable
+fun ZapReviewDialog(request: ZapReview) {
+    AlertDialog(
+        onDismissRequest = { request.answer.complete(false) },
+        title = { Text("Review zap") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${request.sats} sats to ${request.address}", style = MaterialTheme.typography.titleMedium)
+                Text(if (request.address.endsWith("@primal.net"))
+                    "Primal’s invoice identifies the username but doesn’t prove which post the zap is for."
+                else "This provider’s invoice doesn’t prove who receives the payment or which post it belongs to.")
+                Text("Continue only if you trust this provider. A public zap receipt isn’t guaranteed.")
+            }
+        },
+        dismissButton = { TextButton(onClick = { request.answer.complete(false) }) { Text("Cancel") } },
+        confirmButton = {
+            OutlinedButton(onClick = { request.answer.complete(true) }) {
+                Text(if (request.connected) "Pay ${request.sats} sats" else "Show invoice")
+            }
+        },
+    )
 }
