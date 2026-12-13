@@ -233,6 +233,14 @@ class NativeServices(private val relay: RelayTransport) {
         return LightningInvoice.parse(result.getString("invoice")).also { require(it.sats == sats) }
     }
 
+    internal suspend fun address(uri: String, authorized: () -> Boolean) =
+        receivingAddress(walletRequest(uri, "get_info", JSONObject(), authorized))
+
+    internal suspend fun history(uri: String, authorized: () -> Boolean): List<WalletTransaction> {
+        val params = JSONObject().put("limit", HISTORY_LIMIT).put("unpaid", true)
+        return walletHistory(walletRequest(uri, "list_transactions", params, authorized))
+    }
+
     suspend fun balance(uri: String, authorized: () -> Boolean): Long {
         val value = walletRequest(uri, "get_balance", JSONObject(), authorized).get("balance")
         require(value is Long || value is Int)

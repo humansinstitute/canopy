@@ -108,7 +108,7 @@ fun FeedPage(
     PullToRefreshBox(isRefreshing = loading, onRefresh = model::refresh) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = space(12), end = space(12), top = space(12), bottom = 24.dp),
+            contentPadding = PaddingValues(start = space(12), end = space(12), top = space(12), bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(space(12)),
         ) {
             item(key = "intro") {

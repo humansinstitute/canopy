@@ -31,6 +31,21 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
         if (!mutable.value.busy) mutable.value = mutable.value.copy(invoice = null, message = "")
     }
 
+    // Read-only panels are cancelled on tab change and never block Send or invoice creation.
+    private suspend fun <T> read(owner: String, binding: String, block: suspend (String, () -> Boolean) -> T): T {
+        val revision = generation
+        fun active() = generation == revision && model.account.value == owner &&
+            binding.isNotBlank() && model.storage.get(owner, "wallet") == binding
+        check(active())
+        val result = block(model.storage.secret(owner), ::active)
+        check(active())
+        return result
+    }
+
+    internal suspend fun address(owner: String, binding: String) = read(owner, binding, model.media::address)
+
+    internal suspend fun history(owner: String, binding: String) = read(owner, binding, model.media::history)
+
     fun refresh(owner: String) = run(owner) { uri, active ->
         val balance = model.media.balance(uri, active)
         mutable.value.copy(balanceMsat = balance, message = "")

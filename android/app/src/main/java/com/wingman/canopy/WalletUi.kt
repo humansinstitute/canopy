@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
+import kotlinx.coroutines.ensureActive
 import java.text.DateFormat
 import java.util.Date
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,7 +107,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
     var recipient by remember(owner, binding) { mutableStateOf<String?>(null) }
     val state by model.wallet.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var send by rememberSaveable(owner) { mutableStateOf(false) }
+    var tab by rememberSaveable(owner) { mutableStateOf("Receive") }
     var raw by remember(owner) { mutableStateOf("") }
     var amount by remember(owner) { mutableStateOf("") }
     var error by remember(owner) { mutableStateOf("") }
@@ -124,7 +124,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
             return@Column
         }
         state.balanceMsat?.let {
-            Text("${BigDecimal.valueOf(it, 3).stripTrailingZeros().toPlainString()} sats", style = MaterialTheme.typography.headlineMedium)
+            Text("${satText(it)} sats", style = MaterialTheme.typography.headlineMedium)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = !locked, onClick = { error = ""; model.wallet.refresh(owner) }) {
@@ -133,20 +133,37 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
             TextButton(onClick = settings, enabled = !locked) { Text("Settings") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Receive", "Send").forEach { label ->
-                val selected = send == (label == "Send")
+            listOf("Receive", "Send", "History").forEach { label ->
+                val selected = tab == label
                 FilledTonalButton(
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     colors = if (selected) filledButton() else ButtonDefaults.filledTonalButtonColors(),
                     enabled = !locked,
-                    onClick = { send = label == "Send"; review = null; error = "" },
+                    onClick = { tab = label; review = null; error = "" },
                 ) { Text(label) }
             }
         }
         if (locked) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (state.message.isNotBlank()) Text(state.message, color = Accent)
-        if (send) {
+        if (tab == "History") {
+            key(owner, binding) { TransactionHistory(model.wallet, owner, binding) }
+        } else if (tab == "Send") {
+            fun reviewInvoice(input: String) {
+                recipient = null
+                review = runCatching { LightningInvoice.parse(input) }.getOrNull()
+                error = if (review == null) "Use an unexpired, fixed whole-sat mainnet Lightning invoice." else ""
+            }
+            key(owner, binding) {
+                ScanInvoiceButton(enabled = !locked) { input ->
+                    if (!locked && model.account.value == owner && model.storage.get(owner, "wallet") == binding) {
+                        raw = input
+                        sendAmount = ""
+                        reviewInvoice(input)
+                    }
+                }
+            }
             val isAddress = '@' in raw
             Field("Lightning invoice or address", raw, { if (!locked) { raw = it.take(8050); error = "" } }, 2)
             if (isAddress) {
@@ -179,15 +196,15 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                             }
                         }
                     } else {
-                        recipient = null
-                        review = runCatching { LightningInvoice.parse(raw) }.getOrNull()
-                        error = if (review == null) "Paste an unexpired, fixed whole-sat mainnet Lightning invoice." else ""
+                        reviewInvoice(raw)
                     }
                 },
             ) { Text("Review payment") }
         } else {
             val bill = state.invoice
             if (bill == null) {
+                key(owner, binding) { AddressPanel(model.wallet, owner, binding) }
+                Text("Request a specific amount", style = MaterialTheme.typography.titleMedium)
                 Field("Amount in sats", amount, { if (!locked) { amount = it.take(20); error = "" } })
                 Button(
                     colors = filledButton(),
@@ -204,7 +221,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                 if (qr != null) Image(qr.asImageBitmap(), "Lightning invoice QR code", Modifier.fillMaxWidth().heightIn(max = 300.dp))
                 Text("Expires ${expiresAt(bill)}", color = Muted)
                 Button(onClick = { copy(context, bill.invoice) }, colors = filledButton()) { Text("Copy invoice") }
-                OutlinedButton(enabled = !locked, onClick = model.wallet::clearInvoice) { Text("New invoice") }
+                OutlinedButton(enabled = !locked, onClick = { amount = ""; model.wallet.clearInvoice() }) { Text("New invoice") }
             }
         }
     }
@@ -230,5 +247,70 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { review = null }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun <T> WalletRead(
+    label: String,
+    fetch: suspend () -> T,
+    content: @Composable (T) -> Unit,
+) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
+    LaunchedEffect(attempt) {
+        result = try {
+            Result.success(fetch())
+        } catch (e: Exception) {
+            ensureActive()
+            Result.failure(e)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { attempt++ }, enabled = result != null) { Text("Reload") }
+    }
+    val response = result
+    if (response == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else if (response.isFailure) {
+        val message = (response.exceptionOrNull() as? WalletDenied)?.message
+        Text(message ?: "Couldn’t load $label. Check the wallet and its relays.", color = Muted)
+    } else {
+        content(response.getOrThrow())
+    }
+}
+
+@Composable
+private fun AddressPanel(wallet: WalletController, owner: String, binding: String) {
+    val context = LocalContext.current
+    WalletRead("Lightning Address", { wallet.address(owner, binding) }) { address ->
+        if (address == null) {
+            Text("No address returned. Register one in your connected wallet or create an invoice below.", color = Muted)
+        } else {
+            val qr = remember(address) { qrBitmap("lightning:$address").asImageBitmap() }
+            Image(qr, "Lightning Address QR code", Modifier.fillMaxWidth().heightIn(max = 200.dp))
+            Text(address, style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { copy(context, address) }) { Text("Copy address") }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun TransactionHistory(wallet: WalletController, owner: String, binding: String) {
+    WalletRead("Recent transactions", { wallet.history(owner, binding) }) { transactions ->
+        if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = Muted)
+        else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = Muted)
+        val formatter = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        transactions.forEach { tx ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val direction = if (tx.incoming) "Incoming" else "Outgoing"
+                Text("$direction · ${satText(tx.amountMsat)} sats", style = MaterialTheme.typography.titleMedium)
+                Text("${tx.status} · ${formatter.format(Date(tx.created * 1000))}", color = Muted)
+                tx.feesMsat?.takeIf { it > 0 }?.let { Text("Fee · ${satText(it)} sats", color = Muted) }
+            }
+            HorizontalDivider()
+        }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -251,63 +252,61 @@ private fun TopBar(
 }
 
 @Composable
-private fun BottomNav(route: String, unread: Int, onNavigate: (String) -> Unit, onCompose: () -> Unit) {
+private fun BottomNav(route: String, unread: Int, onNavigate: (String) -> Unit) {
     val labels = !largeText() && LocalConfiguration.current.screenWidthDp > 340
     Surface(color = Palette.surface) {
         Column {
             HorizontalDivider(color = Palette.border)
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                @Composable
-                fun RowScope.Item(path: String, label: String, icon: ImageVector, badge: Int = 0) {
-                    val active = route == path
-                    Column(
-                        Modifier.weight(1f)
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Tab, onClick = { onNavigate(path) })
-                            .semantics(mergeDescendants = true) {
-                                selected = active
-                                if (!labels || badge > 0) contentDescription = if (badge > 0) "$label, $badge unread" else label
-                            }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box {
-                            Icon(icon, null, Modifier.size(22.dp), tint = if (active) Palette.lilac else Muted)
-                            if (badge > 0)
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
-                                        .clip(CircleShape).background(Palette.attn).padding(horizontal = 5.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(if (badge > 9) "9+" else badge.toString(), color = Palette.onAttn, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
-                                }
-                        }
-                        if (labels)
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) Palette.fg else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+                val tabWidth = (maxWidth / 4.5f).coerceAtLeast(48.dp)
+                val scroll = rememberScrollState()
+                LaunchedEffect(route, scroll.maxValue) {
+                    when (route) {
+                        "feed" -> scroll.animateScrollTo(0)
+                        "wallet" -> scroll.animateScrollTo(scroll.maxValue)
                     }
                 }
-                Item("feed", "Home", Icons.Outlined.Home)
-                Item("search", "Search", Icons.Outlined.Search)
-                Column(
-                    Modifier.weight(1f).heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button, onClick = onCompose)
-                        .semantics(mergeDescendants = true) { contentDescription = "Compose note" },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                Row(
+                    Modifier.fillMaxWidth().testTag("bottom-nav").horizontalScroll(scroll).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Palette.primary), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Add, null, tint = Palette.onPrimary)
+                    @Composable
+                    fun RowScope.Item(path: String, label: String, icon: ImageVector, badge: Int = 0) {
+                        val active = route == path
+                        Column(
+                            Modifier.width(tabWidth).testTag("nav-$path")
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Tab, onClick = { onNavigate(path) })
+                                .semantics(mergeDescendants = true) {
+                                    selected = active
+                                    if (!labels || badge > 0) contentDescription = if (badge > 0) "$label, $badge unread" else label
+                                }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box {
+                                Icon(icon, null, Modifier.size(22.dp), tint = if (active) Palette.lilac else Muted)
+                                if (badge > 0)
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
+                                            .clip(CircleShape).background(Palette.attn).padding(horizontal = 5.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(if (badge > 9) "9+" else badge.toString(), color = Palette.onAttn, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
+                                    }
+                            }
+                            if (labels)
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) Palette.fg else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    Item("feed", "Home", Icons.Outlined.Home)
+                    Item("search", "Search", Icons.Outlined.Search)
+                    Item("saved", "Saved", Icons.Outlined.BookmarkBorder)
+                    Item("activity", "Activity", Icons.Outlined.Notifications, unread)
+                    Item("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet)
                 }
-                Item("saved", "Saved", Icons.Outlined.BookmarkBorder)
-                Item("activity", "Activity", Icons.Outlined.Notifications, unread)
-                Item("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet)
             }
         }
     }
@@ -396,6 +395,17 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                 onAccount = { accountMenu = true },
             )
         },
+        floatingActionButton = {
+            if (account != null && route != "wallet") {
+                FloatingActionButton(
+                    onClick = { compose(null, false) },
+                    containerColor = Palette.primary,
+                    contentColor = Palette.onPrimary,
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Compose note")
+                }
+            }
+        },
         bottomBar = {
             if (account != null)
                 BottomNav(
@@ -409,7 +419,6 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                         }
                         if (path == "activity") model.markRead()
                     },
-                    onCompose = { compose(null, false) },
                 )
         },
     ) { padding ->

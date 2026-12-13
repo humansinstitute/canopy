@@ -29,6 +29,36 @@ class NativeExperienceTest {
     }
 
     @Test
+    fun scrollingNavRevealsWalletAndHidesFloatingComposer() {
+        val m = ui.activity.model
+        ui.waitUntil(10000) { m.initialized.value }
+        ui.runOnIdle {
+            m.foreground(false)
+            m.account.value = fixture(1, "Offline").pubkey
+            m.loading.value = false
+        }
+        val bar = ui.onNodeWithTag("bottom-nav")
+        val home = ui.onNodeWithTag("nav-feed")
+        val wallet = ui.onNodeWithTag("nav-wallet")
+        val composer = ui.onNodeWithContentDescription("Compose note")
+        val bounds = bar.fetchSemanticsNode().boundsInRoot
+        val button = composer.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(button.bottom <= bounds.top && button.center.x > bounds.center.x)
+        val width = home.fetchSemanticsNode().boundsInRoot.width
+        assertEquals(bounds.width, width * 4.5f, 3f)
+        assertEquals(width / 2f, wallet.fetchSemanticsNode().boundsInRoot.width, 3f)
+        bar.performTouchInput { swipeLeft() }
+        ui.waitForIdle()
+        assertEquals(width, wallet.fetchSemanticsNode().boundsInRoot.width, 1f)
+        wallet.performClick().assertIsSelected()
+        composer.assertDoesNotExist()
+        bar.performTouchInput { swipeRight() }
+        home.performClick().assertIsSelected()
+        composer.assertIsDisplayed()
+        ui.runOnIdle { m.account.value = null }
+    }
+
+    @Test
     fun nativeOfflineNavigationSearchSavedThreadAndDraft() {
         ui.waitForIdle()
         val m = ui.activity.model

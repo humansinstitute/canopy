@@ -40,7 +40,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
     var zapMessage by rememberSaveable { mutableStateOf(model.storage.get(key, "zapMessage")) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp, 20.dp, 20.dp, 88.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Heading("Settings", "Saved separately for your public account on this device")

@@ -142,6 +142,11 @@ class ControlledNativeTest {
                                                     val params = command.getJSONObject("params")
                                                     val result = when (method) {
                                                         "get_balance" -> JSONObject().put("balance", 42000)
+                                                        "get_info" -> JSONObject().put("lud16", "pete@pay.example")
+                                                        "list_transactions" -> {
+                                                            check(params.getInt("limit") == 20 && params.getBoolean("unpaid"))
+                                                            JSONObject("""{"transactions":[{"amount":21000,"type":"incoming","created_at":100,"state":"settled"}]}""")
+                                                        }
                                                         "make_invoice" -> {
                                                             check(params.getLong("amount") == 21000L)
                                                             JSONObject().put("invoice", walletInvoice)
@@ -281,7 +286,7 @@ class ControlledNativeTest {
                     val walletInfo =
                         walletEvent(
                             13194,
-                            "pay_invoice get_info get_balance make_invoice",
+                            "pay_invoice get_info get_balance make_invoice list_transactions",
                             listOf(listOf("encryption", "nip44_v2")),
                         )
                     records[walletInfo.id] = walletInfo
@@ -299,6 +304,9 @@ class ControlledNativeTest {
                             paid.complete(
                                 runCatching {
                                     assertEquals(42000L, model.media.balance(walletUri) { true })
+                                    assertEquals("pete@pay.example", model.media.address(walletUri) { true })
+                                    val tx = model.media.history(walletUri) { true }.single()
+                                    assertTrue(tx.incoming && tx.status == "Settled" && tx.amountMsat == 21000L)
                                     val review = model.media.makeInvoice(walletUri, 21) { true }
                                     assertEquals(walletInvoice, review.invoice)
                                     model.media.pay(walletUri, review)
@@ -318,7 +326,7 @@ class ControlledNativeTest {
                         }
                     }
                     runBlocking { withTimeout(45000) { paid.await().getOrThrow() } }
-                    assertEquals(5, received.count { it.kind == 23194 })
+                    assertEquals(7, received.count { it.kind == 23194 })
                 }
                 if (walletOnly) {
                     checkWallet()
