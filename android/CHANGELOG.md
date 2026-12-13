@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+Export or clear the last 50 zap attempts from Settings. See where a zap stopped without sharing wallet credentials, invoices, addresses, amounts or comments.
+
 ## 0.3.5
 
 Scan a Lightning invoice from Send and review it before paying. Receive shows your connected wallet’s Lightning Address QR when available. Enter sats and tap Create invoice for an exact amount. History shows up to 20 recent wallet transactions. Swipe the bottom bar to see all tabs. The purple compose button floats above the feed and stays out of Wallet.

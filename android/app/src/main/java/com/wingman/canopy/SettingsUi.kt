@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.*
 
@@ -44,6 +47,7 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Heading("Settings", "Saved separately for your public account on this device")
+        ZapDiagnostics(model, key)
         Field("Read relays", read, { read = it }, 3)
         Field("Write relays", write, { write = it }, 3)
         Field("Blossom upload servers (local override)", blossom, { blossom = it }, 2)
@@ -150,4 +154,55 @@ private fun AccountSettingsPage(model: CanopyModel, key: String) {
         )
         Spacer(Modifier.height(30.dp))
     }
+}
+
+@Composable
+private fun ZapDiagnostics(model: CanopyModel, key: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var result by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun report(): String {
+        val log = model.storage.get(key, ZAP_LOG)
+        return "Canopy ${BuildConfig.VERSION_NAME} | Android ${android.os.Build.VERSION.SDK_INT} | Zap attempts (UTC)\n" +
+            log.ifBlank { "No attempts recorded." }
+    }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null && model.account.value == key) {
+            val text = report()
+            scope.launch {
+                result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        checkNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use {
+                            it.write(text)
+                        }
+                        "Diagnostics saved."
+                    }.getOrDefault("Could not save diagnostics.")
+                }
+            }
+        }
+    }
+    Text("Zap diagnostics", style = MaterialTheme.typography.titleMedium)
+    Text("Last 50 attempts on this device. Includes time, build and last stage or outcome. Excludes addresses, amounts, invoices, keys and messages.")
+    FlowRow {
+        TextButton(onClick = {
+            try {
+                save.launch("canopy-zaps.txt")
+            } catch (_: android.content.ActivityNotFoundException) {
+                result = "No file picker available. Use Copy log."
+            }
+        }) { Text("Export diagnostics") }
+        TextButton(onClick = {
+            copy(context, report())
+            result = "Diagnostics copied."
+        }) { Text("Copy log") }
+        TextButton(onClick = {
+            result = runCatching {
+                model.storage.put(key, ZAP_LOG, "")
+                "Zap log cleared."
+            }.getOrDefault("Could not clear log.")
+        }) { Text("Clear log") }
+    }
+    if (result.isNotEmpty()) Text(result)
 }

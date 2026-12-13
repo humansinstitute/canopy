@@ -89,18 +89,22 @@ class LightningAddressClient(http: OkHttpClient) {
     suspend fun resolve(
         raw: String,
         sats: Long,
+        trace: ZapTrace? = null,
         zap: (suspend (String) -> Event)? = null,
     ): LightningInvoice {
+        trace?.step = ZapStep.ADDRESS
         val endpoint = try { addressEndpoint(raw) } catch (_: Exception) {
             throw WalletDenied("Enter a Lightning address like name@example.com.")
         }
         if (sats !in 1L..2_100_000_000_000_000L) throw WalletDenied("Enter a positive whole number of sats.")
         val amount = sats * 1000
+        trace?.step = ZapStep.PROVIDER_LOOKUP
         val info = try { fetch(endpoint) } catch (e: Exception) {
             if (e is CancellationException) throw e
             throw WalletDenied("Couldn’t read the Lightning address. Check the address and provider.")
         }
         val callback: HttpUrl
+        trace?.step = ZapStep.PROVIDER_METADATA
         val metadata: String
         val wosDescription: String?
         try {
@@ -147,18 +151,26 @@ class LightningAddressClient(http: OkHttpClient) {
             throw WalletDenied("The Lightning provider returned invalid payment details.")
         }
         val lnurl = Bech32.encodeBytes("lnurl", endpoint.toString().toByteArray(), Bech32.Encoding.Bech32)
+        trace?.step = ZapStep.ZAP_SUPPORT
         if (zap != null && (info.opt("allowsNostr") != true || !hexKey.matches(info.optString("nostrPubkey"))))
             throw WalletDenied("Lightning provider does not support Nostr zaps.")
+        trace?.step = ZapStep.SIGNING
         val signed = zap?.invoke(lnurl)?.json()?.toString()
+        trace?.step = ZapStep.CALLBACK
         val url = callback.newBuilder().addQueryParameter("amount", amount.toString()).apply {
             if (signed != null) addQueryParameter("nostr", signed).addQueryParameter("lnurl", lnurl)
         }.build()
         try {
-            val bill = LightningInvoice.parse(fetch(url).getString("pr"))
+            val rawInvoice = fetch(url).getString("pr")
+            trace?.step = ZapStep.INVOICE_PARSE_OR_EXPIRY
+            val bill = LightningInvoice.parse(rawInvoice)
+            trace?.step = ZapStep.AMOUNT_MISMATCH
             require(bill.sats == sats)
             if (bill.descriptionHash != null) {
+                trace?.step = ZapStep.REQUEST_HASH_MISMATCH
                 require(bill.descriptionHash == sha256((signed ?: metadata).toByteArray()).hex())
             } else {
+                trace?.step = ZapStep.MISSING_REQUEST_HASH
                 require(wosDescription != null && bill.description == wosDescription)
             }
             return bill

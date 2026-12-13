@@ -549,48 +549,60 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         onPaid: () -> Unit = {},
     ) = action {
         val key = account.value ?: error("Connect Amber first.")
-        val generation = accountGeneration
-        val amount =
-            sats
-                ?: storage.get(key, "zapAmount", "21").toLongOrNull()
-                ?: error("Choose a valid zap default.")
-        val text = comment ?: storage.get(key, "zapMessage")
-        val walletBinding = storage.get(key, "wallet")
-        if (profile(event.pubkey).optString("lud16").isBlank()) {
-            fetch(listOf(filter(listOf(0), listOf(event.pubkey)))).forEach(::ingest)
-            flush()
-        }
-        val invoice =
-            media.invoice(
-                event,
-                profile(event.pubkey),
-                amount,
-                text,
-                key,
-                settings.value.read,
-                signer::sign,
-            )
-        require(account.value == key && generation == accountGeneration) {
-            "Account changed; zap cancelled."
-        }
-        require(storage.get(key, "wallet") == walletBinding) { "Wallet changed. Zap cancelled." }
-        val offer = ZapOffer(event, invoice.invoice, amount, text, key)
-        val wallet = storage.secret(key)
-        if (wallet.isBlank()) {
-            if (onInvoice != null) onInvoice(offer) else zapOffer.value = offer
-            message.value = "Invoice ready. Open your wallet to pay; no payment is confirmed yet."
-        } else {
-            try {
-                this.wallet.sendOnce(wallet, invoice, "zap:$key:${event.id}:$amount") {
-                    account.value == key && generation == accountGeneration && storage.get(key, "wallet") == walletBinding
-                }
-            } catch (e: WalletDenied) {
-                throw e
-            } catch (_: Exception) {
-                error("Zap payment status unknown. Check your wallet before retrying.")
+        val trace = ZapTrace()
+        try {
+            val generation = accountGeneration
+            val amount =
+                sats
+                    ?: storage.get(key, "zapAmount", "21").toLongOrNull()
+                    ?: error("Choose a valid zap default.")
+            val text = comment ?: storage.get(key, "zapMessage")
+            val walletBinding = storage.get(key, "wallet")
+            if (profile(event.pubkey).optString("lud16").isBlank()) {
+                fetch(listOf(filter(listOf(0), listOf(event.pubkey)))).forEach(::ingest)
+                flush()
             }
-            message.value = "Wallet confirmed payment."
-            onPaid()
+            val invoice =
+                media.invoice(
+                    event,
+                    profile(event.pubkey),
+                    amount,
+                    text,
+                    key,
+                    settings.value.read,
+                    trace,
+                    signer::sign,
+                )
+            trace.step = ZapStep.ACCOUNT_OR_WALLET
+            require(account.value == key && generation == accountGeneration) {
+                "Account changed; zap cancelled."
+            }
+            require(storage.get(key, "wallet") == walletBinding) { "Wallet changed. Zap cancelled." }
+            val offer = ZapOffer(event, invoice.invoice, amount, text, key)
+            val wallet = storage.secret(key)
+            if (wallet.isBlank()) {
+                trace.step = ZapStep.EXTERNAL_INVOICE_READY
+                if (onInvoice != null) onInvoice(offer) else zapOffer.value = offer
+                message.value = "Invoice ready. Open your wallet to pay; no payment is confirmed yet."
+            } else {
+                try {
+                    trace.step = ZapStep.WALLET_REQUEST
+                    this.wallet.sendOnce(wallet, invoice, "zap:$key:${event.id}:$amount") {
+                        account.value == key && generation == accountGeneration && storage.get(key, "wallet") == walletBinding
+                    }
+                } catch (e: WalletDenied) {
+                    trace.step = ZapStep.WALLET_DENIED
+                    throw e
+                } catch (_: Exception) {
+                    trace.step = ZapStep.PAYMENT_UNKNOWN
+                    error("Zap payment status unknown. Check your wallet before retrying.")
+                }
+                trace.step = ZapStep.PAYMENT_CONFIRMED
+                message.value = "Wallet confirmed payment."
+                onPaid()
+            }
+        } finally {
+            runCatching { storage.put(key, ZAP_LOG, trace.append(storage.get(key, ZAP_LOG))) }
         }
     }
 

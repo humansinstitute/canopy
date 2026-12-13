@@ -197,12 +197,13 @@ class NativeServices(private val relay: RelayTransport) {
         comment: String,
         account: String,
         relays: List<String>,
+        trace: ZapTrace = ZapTrace(),
         sign: suspend (Event) -> Event,
     ): LightningInvoice {
         require(sats in 1..1000000) { "Choose 1 to 1,000,000 sats." }
         val address = profile.optString("lud16")
         require(address.isNotBlank()) { "This profile has no Lightning address." }
-        return addresses.resolve(address, sats) { lnurl ->
+        return addresses.resolve(address, sats, trace) { lnurl ->
             val request = Event.template(
                 account,
                 9734,
