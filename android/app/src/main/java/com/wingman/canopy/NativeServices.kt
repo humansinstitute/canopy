@@ -188,6 +188,8 @@ class NativeServices(private val relay: RelayTransport) {
         error(failure)
     }
 
+    val addresses = LightningAddressClient(http)
+
     suspend fun invoice(
         event: Event,
         profile: JSONObject,
@@ -195,65 +197,33 @@ class NativeServices(private val relay: RelayTransport) {
         comment: String,
         account: String,
         relays: List<String>,
-        signer: AmberSigner,
-    ): String {
+        sign: suspend (Event) -> Event,
+    ): LightningInvoice {
         require(sats in 1..1000000) { "Choose 1 to 1,000,000 sats." }
-        val address = profile.optString("lud16").split('@')
-        require(address.size == 2 && address.all { it.isNotBlank() }) {
-            "This profile has no Lightning address."
-        }
-        val endpoint = "https://${address[1]}/.well-known/lnurlp/${Uri.encode(address[0])}"
-        val info = json(endpoint)
-        require(info.optBoolean("allowsNostr") && hexKey.matches(info.optString("nostrPubkey"))) {
-            "Lightning provider does not support Nostr zaps."
-        }
-        val amount = sats * 1000
-        require(amount >= info.optLong("minSendable") && amount <= info.optLong("maxSendable")) {
-            "Amount outside the provider's allowed range."
-        }
-        val callback = info.getString("callback")
-        require(safeHttps(callback))
-        val request =
-            signer.sign(
-                Event.template(
-                    account,
-                    9734,
-                    comment.take(280),
-                    listOf(
-                        listOf("p", event.pubkey),
-                        listOf("e", event.id),
-                        listOf("amount", amount.toString()),
-                        listOf("relays") + relays,
-                    ),
-                )
+        val address = profile.optString("lud16")
+        require(address.isNotBlank()) { "This profile has no Lightning address." }
+        return addresses.resolve(address, sats) { lnurl ->
+            val request = Event.template(
+                account,
+                9734,
+                comment.take(280),
+                listOf(
+                    listOf("p", event.pubkey),
+                    listOf("e", event.id),
+                    listOf("amount", (sats * 1000).toString()),
+                    listOf("lnurl", lnurl),
+                    listOf("relays") + relays,
+                ),
             )
-        val url =
-            callback
-                .toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("amount", amount.toString())
-                .addQueryParameter("nostr", request.json().toString())
-                .build()
-        val result = json(url.toString())
-        require(result.optString("status") != "ERROR") {
-            result.optString("reason", "Zap request rejected.")
-        }
-        return result.optString("pr").also {
-            require(
-                it.length <= 8000 &&
-                    Regex("ln(?:bc|tb|bcrt)[0-9a-z]+", RegexOption.IGNORE_CASE).matches(it)
-            ) {
-                "Provider returned an invalid invoice."
-            }
+            verifySigned(request, sign(request))
         }
     }
 
-    suspend fun pay(uri: String, invoice: String, review: LightningInvoice? = null, authorized: () -> Boolean = { true }) {
-        require(review == null || review.invoice == invoice)
-        val result = walletRequest(uri, "pay_invoice", JSONObject().put("invoice", invoice), authorized)
-        val proof = result.optString("preimage")
-        require(hexKey.matches(proof)) { "Wallet response was invalid." }
-        review?.verifyProof(proof)
+    suspend fun pay(uri: String, review: LightningInvoice, authorized: () -> Boolean = { true }) {
+        require(review.expires > now()) { "Invoice expired." }
+        val params = JSONObject().put("invoice", review.invoice)
+        val result = walletRequest(uri, "pay_invoice", params) { authorized() && review.expires > now() }
+        review.verifyProof(result.optString("preimage"))
     }
 
     suspend fun makeInvoice(uri: String, sats: Long, authorized: () -> Boolean): LightningInvoice {

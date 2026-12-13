@@ -27,7 +27,7 @@ import { ReactionProvider } from "./components/Reactions";
 import { DisplaySettings } from "./components/DisplaySettings";
 import { feedNotes, saveShowReplies, useShowReplies } from "./lib/feed-preferences";
 import { clearSavedSettings, loadSavedSettings, profileNetworkSettings, type NetworkSettings } from "./lib/settings";
-import { clearNwcConnection, loadNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "./lib/nwc";
+import { WalletDeclined, clearNwcConnection, loadNwcConnection, payInvoiceWithNwc, saveNwcConnection } from "./lib/nwc";
 import { indexSeenEvent } from "./lib/local-search";
 import { browserFollowingCacheDependencies, FollowingCacheController, type FollowingCacheStatus } from "./lib/following-cache";
 import { ContactListController } from "./lib/identity";
@@ -454,10 +454,11 @@ export default function App() {
     if (window.__CANOPY_MOCK__) {
       const delay = window.__CANOPY_MOCK_NWC_DELAY__ ?? 0;
       if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
-      if (window.__CANOPY_MOCK_NWC_FAILURE__) throw new Error("The NIP-47 wallet rejected the payment.");
-      return { preimage: "mock-nwc-preimage" };
+      if (window.__CANOPY_MOCK_NWC_FAILURE__) throw new WalletDeclined("The NIP-47 wallet rejected the payment.");
+      return { preimage: "33".repeat(32) };
     }
-    return payInvoiceWithNwc(nwcConnection, invoice, relayPool);
+    if (loadNwcConnection(pubkey) !== nwcConnection) throw new WalletDeclined("Wallet changed. Refresh before paying.");
+    return payInvoiceWithNwc(nwcConnection, invoice, relayPool, 60_000);
   } : undefined;
 
   return (

@@ -7,6 +7,7 @@ data class LightningInvoice(
     val paymentHash: String,
     val expires: Long,
     val description: String?,
+    val descriptionHash: String? = null,
 ) {
     fun verifyProof(preimage: String) {
         require(hexKey.matches(preimage) && sha256(preimage.bytes()).hex() == paymentHash)
@@ -73,6 +74,7 @@ data class LightningInvoice(
             var expiry: Long? = null
             var hash: String? = null
             var description: String? = null
+            var descriptionHash: String? = null
             while (pos < end) {
                 require(pos + 3 <= end)
                 val tag = alphabet[data[pos]]
@@ -82,7 +84,8 @@ data class LightningInvoice(
                 val field = data.subList(pos, pos + length)
                 when (tag) {
                     'p' -> { require(hash == null && length == 52); hash = unpack(field).hex() }
-                    'd' -> { require(description == null); description = unpack(field).decodeToString(throwOnInvalidSequence = true) }
+                    'h' -> { require(descriptionHash == null && description == null && length == 52); descriptionHash = unpack(field).hex() }
+                    'd' -> { require(description == null && descriptionHash == null); description = unpack(field).decodeToString(throwOnInvalidSequence = true) }
                     'x' -> {
                         require(expiry == null && length in 1..8)
                         expiry = field.fold(0L) { acc, next -> acc * 32 + next }
@@ -92,7 +95,7 @@ data class LightningInvoice(
             }
             val expires = timestamp + (expiry ?: 3600)
             require(expires > at)
-            return LightningInvoice(invoice, sats, requireNotNull(hash), expires, description)
+            return LightningInvoice(invoice, sats, requireNotNull(hash), expires, description, descriptionHash)
         }
     }
 }

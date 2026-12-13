@@ -41,7 +41,7 @@ devices require separate validation; tests never silently post to public relays.
 
 The bottom **Wallet** tab uses the signed-in account’s encrypted, device-local NWC connection. Save it in Settings if needed. Balance, Receive and Send require the wallet to grant `get_balance`, `make_invoice` and `pay_invoice` respectively. Receive creates a fixed whole-sat mainnet BOLT11 invoice. Copy it or show the QR, then check the connected wallet for settlement.
 
-For Send, paste a fixed whole-sat mainnet invoice, review its amount, description, hash and expiry, then confirm. Wallet fees and limits apply. The wallet validates signatures and routes payments. Canopy checks the returned preimage against the invoice hash. It never retries automatically. In-memory duplicate protection survives navigation and rotation but clears on process restart. If the outcome is uncertain, check your wallet before trying again.
+For Send, paste a fixed whole-sat mainnet invoice, or enter a Lightning address such as `name@example.com` and a whole number of sats. Review the destination and amount before confirming. Canopy requests a matching invoice from the address provider over HTTPS when you tap Review. Ordinary address payments verify the hash of the provider’s exact LNURL-pay metadata. Nostr zaps verify the hash of the exact signed kind 9734 request instead. Both require a matching amount, a valid checksum and an unexpired mainnet invoice. Wallet fees and limits apply. The wallet validates signatures and routes payments. Canopy checks the returned preimage against the invoice hash. It never retries automatically. In-memory duplicate protection survives navigation and rotation but clears on process restart. If the outcome is uncertain, check your wallet before trying again.
 
 ## Build and test
 
@@ -65,7 +65,8 @@ offline fixtures. It does not publish those fixtures.
 
 For a simulated wallet run, pass `-e controlledWallet true` to AndroidJUnitRunner
 and select `com.wingman.canopy.ControlledNativeTest`. This exercises encrypted
-balance, invoice creation and proof-checked payment against a local TLS fixture,
+balance, invoice creation and proof-checked payments for invoices, Lightning
+addresses and signed zaps against controlled HTTP responses and a local TLS relay,
 without Amber, real funds or an existing wallet connection.
 
 ## Release signing and publication

@@ -1,3 +1,4 @@
+import { boundInvoice } from "../tests/payment-fixture";
 import { expect, test } from "@playwright/test";
 import { nip19 } from "nostr-tools";
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from "nostr-tools/pure";
@@ -128,7 +129,7 @@ test("mocked window.nostr covers following feed, names, notification threads and
     const request = new URL(route.request().url());
     const zapEvent = JSON.parse(request.searchParams.get("nostr") || "{}") as { content?: string };
     zapRequests.push({ amount: request.searchParams.get("amount") || undefined, content: zapEvent.content || "" });
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ pr: `lnbc${"a".repeat(80)}` }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ pr: boundInvoice(request.searchParams.get("nostr")!, Number(request.searchParams.get("amount")) / 1000) }) });
   });
   await page.route("https://blossom.example/upload", async (route) => {
     expect(route.request().method()).toBe("PUT");

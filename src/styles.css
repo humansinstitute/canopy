@@ -790,6 +790,8 @@ label { display: grid; gap: var(--s1); font-size: 0.875rem; font-weight: 500; co
 .lightning-wallet textarea { min-height: 6rem; font: var(--small)/1.45 var(--mono); resize: vertical; }
 .lightning-wallet :is(input, textarea) { min-width: 0; width: 100%; padding: var(--s3); color: var(--fg); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-control); }
 .wallet-switch { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.wallet-switch[role="group"] button { min-width: 0; padding-inline: var(--s2); white-space: normal; }
+.wallet-switch[role="group"] [aria-pressed="true"] { color: var(--accent-fg); border-color: currentColor; background: var(--bg); }
 .lightning-wallet svg { justify-self: center; max-width: 100%; height: auto; }
 .lightning-wallet [role="status"] { color: var(--accent-fg); }
 .lightning-wallet [role="status"]:empty { display: none; }

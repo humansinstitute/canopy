@@ -82,7 +82,7 @@ Canopy syncs meaningful settings edits after a 400 ms quiet period, or when 24 h
 
 NBrowser must approve the exact hosted origin and permit Nostr event kinds `0`, `1`, `3`, `6`, `7`, `9734`, `10003`, `24242`, and `27235` for settings storage authentication. NIP-44 self-encryption/decryption also requires browser consent. An ordinary NIP-07 browser without NStack or NIP-44 remains usable with local settings and explicit unsynced status.
 
-Zaps use the recipient's NIP-57 Lightning address. Canopy signs the zap request, requests an invoice over HTTPS, and pays using the saved NIP-47 NWC connection, WebLN, or a copyable external-wallet invoice as available. NWC's scoped payment key remains distinct from the user's identity signing key.
+Zaps use the recipient's NIP-57 Lightning address. Canopy signs the zap request, checks that the HTTPS provider returned an unexpired mainnet invoice matching the amount and signed request hash, and pays using the saved NIP-47 NWC connection, WebLN, or a copyable external-wallet invoice as available. NWC's scoped payment key remains distinct from the user's identity signing key.
 
 ## Development
 
@@ -147,6 +147,6 @@ Canopy’s web and native Android source is available under the [MIT License](LI
 
 ## Lightning wallet
 
-Open the account menu and choose **Wallet** (`/wallet`). The page uses the signed-in account’s saved NWC connection. **Balance** requests `get_balance`. **Receive** creates a fixed whole-sat invoice with `make_invoice`, checks the amount, and lets you copy it or show a QR code. Check settlement in the connected wallet. **Send** accepts an unexpired, fixed whole-sat mainnet BOLT11 invoice, including a `lightning:` prefix. Review its amount, description when supplied, hash and expiry before confirming. Wallet fees and spending limits apply.
+Open the account menu and choose **Wallet** (`/wallet`). The page uses the signed-in account’s saved NWC connection. **Balance** requests `get_balance`. **Receive** creates a fixed whole-sat invoice with `make_invoice`, checks the amount, and lets you copy it or show a QR code. Check settlement in the connected wallet. **Send → Lightning address** accepts a name such as `alice@example.com` and an amount in whole sats. Review requests an HTTPS LNURL-pay invoice from the provider, verifies the amount, expiry and metadata hash, and shows the address and amount before payment. If the provider blocks browser requests (CORS) or requires a redirect, ask for an invoice. **Send → Invoice** accepts an unexpired, fixed whole-sat mainnet BOLT11 invoice, including a `lightning:` prefix. Review its amount, description when supplied, hash and expiry before confirming. Wallet fees and spending limits apply.
 
 The wallet validates signatures and routes payments. Canopy checks the returned preimage against the payment hash before reporting success. The page blocks repeated attempts at the same payment hash in the current tab until reload, except for explicit denials. If the result is unknown, check wallet history before retrying. Canopy never resends automatically. Permissions are controlled by the wallet that issued the connection.

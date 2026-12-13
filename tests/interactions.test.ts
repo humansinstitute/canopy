@@ -1,3 +1,5 @@
+import { boundInvoice, testPreimage } from "./payment-fixture";
+import { webcrypto } from "node:crypto";
 import { setSessionAccount } from "../src/lib/session";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate, type NostrEvent } from "nostr-tools/pure";
@@ -15,6 +17,7 @@ function tag(event: NostrEvent, name: string): string[] | undefined {
 
 describe("note interactions", () => {
   beforeEach(() => {
+    vi.stubGlobal("crypto", webcrypto);
     setSessionAccount(getPublicKey(ownerSecret));
     window.nostr = {
       getPublicKey: async () => getPublicKey(ownerSecret),
@@ -25,6 +28,7 @@ describe("note interactions", () => {
   afterEach(() => {
     delete window.webln;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     useFetchImplementation(globalThis.fetch);
   });
 
@@ -69,14 +73,14 @@ describe("note interactions", () => {
   });
 
   it("signs a NIP-57 zap request and hands the invoice to WebLN", async () => {
-    const invoice = `lnbc${"a".repeat(80)}`;
+    let invoice = "";
     const lnurlFetch = vi.fn(async () => new Response(JSON.stringify({
       allowsNostr: true,
       nostrPubkey: authorPubkey,
       callback: "https://pay.example/zap",
     })));
     useFetchImplementation(lnurlFetch);
-    const invoiceFetch = vi.fn(async () => new Response(JSON.stringify({ pr: invoice })));
+    const invoiceFetch = vi.fn(async (url: URL) => Response.json({ pr: invoice = boundInvoice(url.searchParams.get("nostr")!) }));
     vi.stubGlobal("fetch", invoiceFetch);
     const enable = vi.fn(async () => undefined);
     const sendPayment = vi.fn(async () => ({ preimage: "ok" }));
@@ -97,17 +101,30 @@ describe("note interactions", () => {
   });
 
   it("prefers a configured NIP-47 payer over WebLN", async () => {
-    const invoice = `lnbc${"b".repeat(80)}`;
+    let invoice = "";
     useFetchImplementation(vi.fn(async () => new Response(JSON.stringify({ allowsNostr: true, nostrPubkey: authorPubkey, callback: "https://pay.example/zap" }))));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ pr: invoice }))));
+    vi.stubGlobal("fetch", vi.fn(async (url: URL) => Response.json({ pr: invoice = boundInvoice(url.searchParams.get("nostr")!) })));
     const sendPayment = vi.fn();
     window.webln = { enable: vi.fn(), sendPayment };
-    const payInvoice = vi.fn(async () => ({ preimage: "paid" }));
+    const payInvoice = vi.fn(async () => ({ preimage: testPreimage }));
     const profile = finalizeEvent({ kind: 0, created_at: 1_700_000_001, tags: [], content: JSON.stringify({ lud16: "alice@example.com" }) }, authorSecret);
     const result = await zapNote(note, profile, 21, ["wss://relay.example"], "", payInvoice);
     expect(result.paymentMethod).toBe("nwc");
     expect(payInvoice).toHaveBeenCalledWith(invoice);
     expect(sendPayment).not.toHaveBeenCalled();
+  });
+
+  it("blocks substituted zap invoices and treats false proofs as uncertain without falling back", async () => {
+    const profile = finalizeEvent({ kind: 0, created_at: 1, tags: [], content: JSON.stringify({ lud16: "alice@example.com" }) }, authorSecret);
+    useFetchImplementation(async () => Response.json({ allowsNostr: true, nostrPubkey: authorPubkey, callback: "https://pay.example/zap" }));
+    const payer = vi.fn(async () => ({ preimage: "00".repeat(32) }));
+    const zap = () => zapNote(note, profile, 21, ["wss://relay.example"], "", payer);
+    vi.stubGlobal("fetch", async () => Response.json({ pr: boundInvoice("wrong") }));
+    await expect(zap()).rejects.toThrow(/verify/);
+    expect(payer).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", async (url: URL) => Response.json({ pr: boundInvoice(url.searchParams.get("nostr")!) }));
+    await expect(zap()).rejects.toThrow(/status unknown/);
+    expect(payer).toHaveBeenCalledOnce();
   });
 
   it("rejects unsafe zap amounts", () => {

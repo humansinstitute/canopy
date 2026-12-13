@@ -20,6 +20,7 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
     val state = mutable.asStateFlow()
     private var generation = 0L
     private val attempts = mutableSetOf<String>()
+    private val unresolved = mutableSetOf<String>()
 
     fun reset() {
         generation++
@@ -40,9 +41,27 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
         mutable.value.copy(invoice = invoice, message = "Invoice ready. Check your wallet for settlement.")
     }
 
-    fun pay(owner: String, review: LightningInvoice) = run(owner, review) { uri, active ->
-        model.media.pay(uri, review.invoice, review) { active() && review.expires > now() }
+    fun pay(owner: String, review: LightningInvoice, address: String?) = run(owner, review) { uri, active ->
+        val recipient = address?.let { "address:$owner:$it:${review.sats}" }
+        sendOnce(uri, review, recipient, active)
         mutable.value.copy(message = "Paid ${review.sats} sats. Payment verified.")
+    }
+
+    // A new address or zap lookup can return a new hash for the same unresolved payment.
+    suspend fun sendOnce(uri: String, review: LightningInvoice, recipient: String?, active: () -> Boolean) {
+        if (review.expires <= now()) throw WalletDenied("Invoice expired.")
+        if (review.paymentHash in attempts || recipient in unresolved)
+            throw WalletDenied("Already attempted. Check your wallet before trying again.")
+        attempts.add(review.paymentHash)
+        if (recipient != null) unresolved.add(recipient)
+        try {
+            model.media.pay(uri, review, active)
+            if (recipient != null) unresolved.remove(recipient)
+        } catch (e: WalletDenied) {
+            attempts.remove(review.paymentHash)
+            if (recipient != null) unresolved.remove(recipient)
+            throw e
+        }
     }
 
     private fun run(
@@ -56,23 +75,12 @@ class WalletController(private val model: CanopyModel, private val scope: Corout
         fun active() = generation == revision && model.account.value == owner &&
             binding.isNotBlank() && model.storage.get(owner, "wallet") == binding
         if (!active()) return
-        if (review != null) {
-            if (review.expires <= now()) {
-                mutable.value = mutable.value.copy(message = "Invoice expired.")
-                return
-            }
-            if (!attempts.add(review.paymentHash)) {
-                mutable.value = mutable.value.copy(message = "Already attempted. Check your wallet before trying again.")
-                return
-            }
-        }
         mutable.value = mutable.value.copy(busy = true, balanceMsat = null, message = "Waiting for wallet…")
         scope.launch {
             try {
                 val next = block(model.storage.secret(owner), ::active)
                 if (active()) mutable.value = next.copy(busy = false)
             } catch (error: Exception) {
-                if (error is WalletDenied && review != null) attempts.remove(review.paymentHash)
                 if (active()) {
                     val message = when {
                         error is WalletDenied -> error.message.orEmpty()

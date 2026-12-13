@@ -555,6 +555,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 ?: storage.get(key, "zapAmount", "21").toLongOrNull()
                 ?: error("Choose a valid zap default.")
         val text = comment ?: storage.get(key, "zapMessage")
+        val walletBinding = storage.get(key, "wallet")
         if (profile(event.pubkey).optString("lud16").isBlank()) {
             fetch(listOf(filter(listOf(0), listOf(event.pubkey)))).forEach(::ingest)
             flush()
@@ -567,18 +568,27 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 text,
                 key,
                 settings.value.read,
-                signer,
+                signer::sign,
             )
         require(account.value == key && generation == accountGeneration) {
             "Account changed; zap cancelled."
         }
-        val offer = ZapOffer(event, invoice, amount, text, key)
+        require(storage.get(key, "wallet") == walletBinding) { "Wallet changed. Zap cancelled." }
+        val offer = ZapOffer(event, invoice.invoice, amount, text, key)
         val wallet = storage.secret(key)
         if (wallet.isBlank()) {
             if (onInvoice != null) onInvoice(offer) else zapOffer.value = offer
             message.value = "Invoice ready. Open your wallet to pay; no payment is confirmed yet."
         } else {
-            media.pay(wallet, invoice)
+            try {
+                this.wallet.sendOnce(wallet, invoice, "zap:$key:${event.id}:$amount") {
+                    account.value == key && generation == accountGeneration && storage.get(key, "wallet") == walletBinding
+                }
+            } catch (e: WalletDenied) {
+                throw e
+            } catch (_: Exception) {
+                error("Zap payment status unknown. Check your wallet before retrying.")
+            }
             message.value = "Wallet confirmed payment."
             onPaid()
         }

@@ -39,6 +39,8 @@ class ControlledNativeTest {
         val received = java.util.concurrent.CopyOnWriteArrayList<Event>()
         val uploads = java.util.concurrent.CopyOnWriteArrayList<Event>()
         val walletInvoice = "lnbc210n1pcnlvcqpp547tpxas0wf34l0d5ffdq5c7rnuf27v8e2znwuhyhr0sc36yugpgsdq2gdskumms0yxqzpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqe02amj"
+        val proofs = ConcurrentHashMap<String, String>()
+        proofs[walletInvoice] = "ff".repeat(32)
         val walletSecret = ("0".repeat(63) + "1").bytes()
         val walletPubkey = Secp256k1.pubkeyCreate(walletSecret).copyOfRange(1, 33).hex()
         fun walletEvent(kind: Int, content: String, tags: List<List<String>> = emptyList()): Event {
@@ -145,8 +147,8 @@ class ControlledNativeTest {
                                                             JSONObject().put("invoice", walletInvoice)
                                                         }
                                                         "pay_invoice" -> {
-                                                            check(params.getString("invoice") == walletInvoice)
-                                                            JSONObject().put("preimage", "f".repeat(64))
+                                                            val invoice = params.getString("invoice")
+                                                            JSONObject().put("preimage", checkNotNull(proofs[invoice]))
                                                         }
                                                         else -> error("Unexpected method")
                                                     }
@@ -231,6 +233,26 @@ class ControlledNativeTest {
                     .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
                     .addInterceptor { chain ->
                         val request = chain.request()
+                        if (request.url.host == "pay.example") {
+                            val data = when (request.url.encodedPath) {
+                                "/.well-known/lnurlp/pete" -> fixtureInfo()
+                                "/callback" -> {
+                                    check(request.url.queryParameter("amount") == "21000")
+                                    val signed = request.url.queryParameter("nostr")
+                                    if (signed != null) {
+                                        val zap = Event.parse(JSONObject(signed))
+                                        check(zap.valid() && zap.kind == 9734 && zap.values("amount") == listOf("21000"))
+                                        check(zap.values("lnurl").single() == request.url.queryParameter("lnurl"))
+                                    }
+                                    val proof: Byte = if (signed == null) 1 else 2
+                                    val invoice = fixtureInvoice(signed ?: fixtureMetadata, proof)
+                                    proofs[invoice] = ByteArray(32) { proof }.hex()
+                                    JSONObject().put("pr", invoice)
+                                }
+                                else -> error("Unexpected Lightning request")
+                            }
+                            return@addInterceptor fixtureResponse(request, data.toString())
+                        }
                         chain.proceed(
                             if (request.url.host == "blossom.example")
                                 request
@@ -279,13 +301,24 @@ class ControlledNativeTest {
                                     assertEquals(42000L, model.media.balance(walletUri) { true })
                                     val review = model.media.makeInvoice(walletUri, 21) { true }
                                     assertEquals(walletInvoice, review.invoice)
-                                    model.media.pay(walletUri, review.invoice, review)
+                                    model.media.pay(walletUri, review)
+                                    val direct = model.media.addresses.resolve("PETE@PAY.EXAMPLE", 21)
+                                    model.wallet.sendOnce(walletUri, direct, "direct") { true }
+                                    assertTrue(runCatching { model.wallet.sendOnce(walletUri, direct, "direct") { true } }.exceptionOrNull() is WalletDenied)
+                                    val zap = model.media.invoice(
+                                        walletEvent(1, "Test"), JSONObject().put("lud16", "pete@pay.example"),
+                                        21, "Thanks", walletPubkey, listOf(url),
+                                    ) { template ->
+                                        template.copy(sig = Secp256k1.signSchnorr(template.id.bytes(), walletSecret, ByteArray(32)).hex())
+                                    }
+                                    model.wallet.sendOnce(walletUri, zap, "zap") { true }
+                                    assertEquals(3, proofs.size)
                                 }
                             )
                         }
                     }
                     runBlocking { withTimeout(45000) { paid.await().getOrThrow() } }
-                    assertEquals(3, received.count { it.kind == 23194 })
+                    assertEquals(5, received.count { it.kind == 23194 })
                 }
                 if (walletOnly) {
                     checkWallet()

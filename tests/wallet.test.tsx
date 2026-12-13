@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { webcrypto } from "node:crypto";
+import { boundInvoice, testPreimage } from "./payment-fixture";
+import { resolveAddress } from "../src/lib/lightning-address";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { bech32 } from "@scure/base";
@@ -25,7 +28,7 @@ function open() {
   saveNwcConnection(pubkey, connection);
   render(<WalletPage pubkey={pubkey} connection={connection} pool={{} as never} onSettings={vi.fn()} />);
 }
-afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); vi.clearAllMocks(); });
 
 it("round trips the private wallet route and validates fixed Lightning amounts and expiry", () => {
   expect(formatRoute(parseRoute("/wallet"))).toBe("/wallet");
@@ -68,4 +71,60 @@ it("requires explicit confirmation and guards uncertain payments across navigati
   review();
   expect(screen.getByText(/Already attempted/)).toBeTruthy();
   expect(payInvoiceWithNwc).toHaveBeenCalledTimes(1);
+});
+
+const metadata = JSON.stringify([["text/plain", "Café"], ["text/identifier", "alice@example.com"]]);
+function provider(pr = boundInvoice(metadata), callback = "https://pay.example/pay?token=abc") {
+  vi.stubGlobal("crypto", webcrypto);
+  const request = vi.fn().mockResolvedValueOnce(Response.json({
+    tag: "payRequest", minSendable: 1000, maxSendable: 21000, callback, metadata,
+  })).mockResolvedValueOnce(Response.json({ pr }));
+  vi.stubGlobal("fetch", request);
+  return request;
+}
+
+it("reviews an address and amount, then pays only on confirmation with verified proof", async () => {
+  const raw = boundInvoice(metadata);
+  const request = provider(raw);
+  vi.mocked(payInvoiceWithNwc).mockResolvedValueOnce({ preimage: testPreimage, requestId: "fixture" });
+  open();
+  fireEvent.click(screen.getByText("Send"));
+  fireEvent.click(screen.getByText("Lightning address"));
+  fireEvent.change(screen.getByLabelText("Lightning address"), { target: { value: "lightning:alice@EXAMPLE.com" } });
+  fireEvent.change(screen.getByLabelText("Amount in sats"), { target: { value: "21" } });
+  fireEvent.click(screen.getByText("Review payment"));
+  await screen.findByText("Pay 21 sats?");
+  expect(screen.getByText("alice@example.com")).toBeTruthy();
+  expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://example.com/.well-known/lnurlp/alice", "https://pay.example/pay?token=abc&amount=21000",
+  ]);
+  expect(request.mock.calls[0][1]).toMatchObject({ credentials: "omit", redirect: "error" });
+  expect(payInvoiceWithNwc).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Confirm payment"));
+  await screen.findByText(/Paid 21 sats to alice@example.com/);
+  expect(payInvoiceWithNwc).toHaveBeenCalledOnce();
+  expect(vi.mocked(payInvoiceWithNwc).mock.calls[0][1]).toBe(raw);
+});
+
+it("rejects wrong amount, metadata, expired or plain invoices", async () => {
+  for (const pr of [boundInvoice(metadata, 22), boundInvoice("other"), boundInvoice(metadata, 21, 4000), invoice()]) {
+    provider(pr);
+    await expect(resolveAddress("alice@example.com", 21)).rejects.toThrow(/verify/);
+  }
+});
+
+it("stops before unsafe lookups or callbacks, address mismatches and out of range requests", async () => {
+  const request = provider();
+  for (const address of ["../a@example.com", "alice@127.0.0.1", "alice@a.local", "a@b@example.com"]) {
+    await expect(resolveAddress(address, 21)).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
+  await expect(resolveAddress("alice@example.com", 22)).rejects.toThrow(/accepts/);
+  expect(request).toHaveBeenCalledOnce();
+  const mismatch = provider();
+  await expect(resolveAddress("bob@example.com", 21)).rejects.toThrow(/different/);
+  expect(mismatch).toHaveBeenCalledOnce();
+  const unsafe = provider(undefined, "http://pay.example/path");
+  await expect(resolveAddress("alice@example.com", 21)).rejects.toThrow(/URL/);
+  expect(unsafe).toHaveBeenCalledOnce();
 });

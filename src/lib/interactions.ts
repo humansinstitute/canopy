@@ -1,3 +1,6 @@
+import { providerUrl, readProvider, reviewBoundInvoice } from "./lightning-address";
+import { checkPaymentProof } from "./wallet-invoice";
+import { WalletDeclined } from "./nwc";
 import { publishUntilAccepted } from "./relay-publish";
 import { NoteFactory, ShareFactory, ZapRequestFactory } from "applesauce-common/factories";
 import { reactToNote } from "./reactions";
@@ -74,30 +77,33 @@ export async function zapNote(
   if (!profileEvent) throw new Error("The recipient's Lightning address has not loaded yet.");
   const callback = await getZapEndpoint(profileEvent);
   if (!callback) throw new Error("This profile does not advertise a Nostr-enabled Lightning address.");
-  const callbackUrl = new URL(callback);
-  if (callbackUrl.protocol !== "https:") throw new Error("The recipient's Lightning endpoint is not secure.");
-
+  const callbackUrl = providerUrl(callback);
   const amount = sats * 1_000;
   const zapRequest = await ZapRequestFactory.event(event, amount, relays).message(comment.trim().slice(0, 280)).sign(signer);
   callbackUrl.searchParams.set("amount", String(amount));
-  callbackUrl.searchParams.set("nostr", JSON.stringify(zapRequest));
-  const response = await fetch(callbackUrl, { headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(`The Lightning provider returned HTTP ${response.status}.`);
-  const payload = await response.json() as { pr?: unknown; reason?: unknown; status?: unknown };
-  if (payload.status === "ERROR") throw new Error(typeof payload.reason === "string" ? payload.reason : "The Lightning provider rejected the zap.");
-  if (typeof payload.pr !== "string" || payload.pr.length > 8_000 || !/^ln(?:bc|tb|bcrt)[0-9a-z]+$/i.test(payload.pr)) {
-    throw new Error("The Lightning provider returned an invalid invoice.");
-  }
-
+  const serialized = JSON.stringify(zapRequest);
+  callbackUrl.searchParams.set("nostr", serialized);
+  const { pr } = await readProvider(callbackUrl);
+  const { invoice, hash, expiresAt } = await reviewBoundInvoice(pr, sats, serialized);
   await signer.getPublicKey();
+  if (Date.now() >= expiresAt) throw new Error("Zap invoice expired.");
   if (payInvoice) {
-    await payInvoice(payload.pr);
-    return { status: "paid", invoice: payload.pr, zapRequest, paymentMethod: "nwc" };
+    try {
+      const result = await payInvoice(invoice);
+      if (!result || typeof result !== "object" || !("preimage" in result) || typeof result.preimage !== "string") {
+        throw new Error("Missing payment proof.");
+      }
+      await checkPaymentProof(result.preimage, hash);
+    } catch (error) {
+      if (error instanceof WalletDeclined) throw error;
+      throw new Error("Payment status unknown. Check your wallet before retrying.");
+    }
+    return { status: "paid", invoice, zapRequest, paymentMethod: "nwc" };
   }
   if (window.webln) {
     await window.webln.enable();
-    await window.webln.sendPayment(payload.pr);
-    return { status: "paid", invoice: payload.pr, zapRequest, paymentMethod: "webln" };
+    await window.webln.sendPayment(invoice);
+    return { status: "paid", invoice, zapRequest, paymentMethod: "webln" };
   }
-  return { status: "invoice", invoice: payload.pr, zapRequest };
+  return { status: "invoice", invoice, zapRequest };
 }

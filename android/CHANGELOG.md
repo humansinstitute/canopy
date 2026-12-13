@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+Pay a Lightning address from Wallet → Send. Enter a name and domain, choose an amount in sats and review the recipient and amount before confirming. Fixed invoices still work. Canopy checks the provider’s invoice against the requested amount and metadata. Zaps now verify the signed request and payment proof, with safeguards against duplicate attempts after an uncertain result.
+
 ## 0.3.2
 
 Open Wallet from the bottom bar to check your balance, create a Lightning invoice with a QR code, or review and confirm a payment using the NWC connection saved on this device. Canopy checks payment proof before showing success and warns if the result is uncertain.

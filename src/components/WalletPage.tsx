@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { balanceWithNwc, loadNwcConnection, makeInvoiceWithNwc, nwcConnectionSummary, payInvoiceWithNwc, WalletDeclined } from "../lib/nwc";
+import { AddressError, resolveAddress } from "../lib/lightning-address";
 import { checkPaymentProof, reviewInvoice } from "../lib/wallet-invoice";
 
-type Invoice = ReturnType<typeof reviewInvoice>;
+type Invoice = ReturnType<typeof reviewInvoice> & { address?: string };
 type Props = {
   connection?: string;
   pubkey: string;
@@ -13,11 +14,16 @@ type Props = {
 
 // Retain the guard across route changes. Never persist invoices, preimages or connection strings here.
 const attempts = new Set<string>();
+// A new address lookup could create a second invoice for the same uncertain payment.
+const uncertain = new Set<string>();
 const duplicate = "Already attempted in this tab. Check the payment in your wallet before doing anything else.";
 const invalid = "Paste an unexpired mainnet Lightning invoice with a fixed amount in whole sats.";
 
 export function WalletPage({ connection, onSettings, pubkey, pool }: Props) {
   const [mode, setMode] = useState<"Receive" | "Send">("Receive");
+  const [byAddress, setByAddress] = useState(false);
+  const [address, setAddress] = useState("");
+  const [addressAmount, setAddressAmount] = useState("");
   const [amount, setAmount] = useState("");
   const [text, setText] = useState("");
   const [receive, setReceive] = useState<Invoice>();
@@ -31,10 +37,10 @@ export function WalletPage({ connection, onSettings, pubkey, pool }: Props) {
 
   useEffect(() => {
     setReceive(undefined); setReview(undefined); setBalance(undefined);
-    setAmount(""); setText(""); setMessage("");
+    setAmount(""); setText(""); setAddress(""); setAddressAmount(""); setMessage("");
   }, [connection]);
 
-  async function run(action: "balance" | "receive" | "pay") {
+  async function run(action: "balance" | "receive" | "pay" | "resolve") {
     if (!connection || lock.current) return;
     if (loadNwcConnection(pubkey) !== connection) {
       setMessage("The saved connection changed. Reload Canopy before continuing.");
@@ -43,9 +49,19 @@ export function WalletPage({ connection, onSettings, pubkey, pool }: Props) {
     const active = () => current.current === connection;
     lock.current = true;
     setBusy(true);
-    setMessage("Waiting for wallet…");
+    const pendingKey = action === "pay" && review?.address ? JSON.stringify([pubkey, review.address, review.sats]) : undefined;
+    setMessage(action === "resolve" ? "Looking up Lightning address…" : "Waiting for wallet…");
     try {
-      if (action === "balance") {
+      if (action === "resolve") {
+        if (!/^[1-9]\d*$/.test(addressAmount)) { setMessage("Enter a positive whole number of sats."); return; }
+        const invoice = await resolveAddress(address, Number(addressAmount));
+        if (!active()) return;
+        if (attempts.has(invoice.hash) || uncertain.has(JSON.stringify([pubkey, invoice.address, invoice.sats]))) {
+          setMessage(duplicate); return;
+        }
+        setReview(invoice);
+        setMessage("");
+      } else if (action === "balance") {
         setBalance(undefined);
         const value = await balanceWithNwc(connection, pool);
         if (active()) { setBalance(value); setMessage(""); }
@@ -60,19 +76,26 @@ export function WalletPage({ connection, onSettings, pubkey, pool }: Props) {
       } else {
         setReview(undefined);
         if (!review || review.expiresAt <= Date.now()) { setMessage(invalid); return; }
-        if (attempts.has(review.hash)) { setMessage(duplicate); return; }
+        if (attempts.has(review.hash) || (pendingKey && uncertain.has(pendingKey))) { setMessage(duplicate); return; }
         attempts.add(review.hash);
+        if (pendingKey) uncertain.add(pendingKey);
         setBalance(undefined);
         const paid = await payInvoiceWithNwc(connection, review.invoice, pool, 60_000);
         await checkPaymentProof(paid.preimage, review.hash);
+        if (pendingKey) uncertain.delete(pendingKey);
         if (active()) {
-          setText("");
-          setMessage(`Paid ${review.sats.toLocaleString()} sats.${paid.feesPaid === undefined ? "" : ` Fee ${paid.feesPaid / 1000} sats.`}`);
+          setText(""); setAddress(""); setAddressAmount("");
+          setMessage(`Paid ${review.sats.toLocaleString()} sats${review.address ? " to " + review.address : ""}.${paid.feesPaid === undefined ? "" : ` Fee ${paid.feesPaid / 1000} sats.`}`);
         }
       }
     } catch (error) {
-      if (action === "pay" && review && error instanceof WalletDeclined) attempts.delete(review.hash);
-      if (active()) setMessage(error instanceof WalletDeclined ? error.message : action === "pay"
+      if (action === "pay" && review && error instanceof WalletDeclined) {
+        attempts.delete(review.hash);
+        if (pendingKey) uncertain.delete(pendingKey);
+      }
+      if (active()) setMessage(error instanceof WalletDeclined || error instanceof AddressError ? error.message
+        : action === "resolve" ? "Couldn’t reach or verify this Lightning provider. Check the address or paste an invoice instead."
+        : action === "pay"
         ? "Payment status unknown. Check your wallet before retrying. Canopy won’t resend automatically."
         : action === "receive" ? "Couldn’t verify a matching invoice. Check your wallet and make_invoice permission."
         : "Couldn’t read balance. Check your wallet and get_balance permission.");
@@ -115,14 +138,30 @@ export function WalletPage({ connection, onSettings, pubkey, pool }: Props) {
           <button disabled={busy || !amount} className="primary-button" onClick={() => run("receive")}>Create invoice</button>
         </> : review ? <>
           <h2>Pay {review.sats.toLocaleString()} sats?</h2>
+          {review.address && <p>To <strong><bdi>{review.address}</bdi></strong></p>}
           {review.description && <p><bdi>{review.description}</bdi></p>}
           <p>Payment hash <code>{review.hash}</code></p>
           <p>Expires {new Date(review.expiresAt).toLocaleString()}. Wallet fees may apply. Payments are final.</p>
           <button className="primary-button" disabled={busy} onClick={() => run("pay")}>Confirm payment</button>
           <button className="secondary-button" disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>
         </> : <>
+          <div role="group" aria-label="Pay using" className="wallet-switch">
+            {["Invoice", "Lightning address"].map((label, i) =>
+              <button type="button" key={label} disabled={busy} aria-pressed={byAddress === Boolean(i)} className="secondary-button"
+                onClick={() => { setByAddress(Boolean(i)); setMessage(""); }}>{label}</button>)}
+          </div>
+          {byAddress ? <>
+            <label>Lightning address<input type="text" inputMode="email" value={address} disabled={busy} autoCapitalize="none" autoCorrect="off"
+              autoComplete="off" spellCheck={false} placeholder="name@example.com" maxLength={330}
+              onChange={e => { setAddress(e.target.value); setMessage(""); }} /></label>
+            <label>Amount in sats<input value={addressAmount} disabled={busy} inputMode="numeric" placeholder="21"
+              onChange={e => { setAddressAmount(e.target.value); setMessage(""); }} /></label>
+            <p>Review requests an invoice from the provider. You’ll confirm before paying.</p>
+            <button className="primary-button" disabled={busy || !address.trim() || !addressAmount} onClick={() => run("resolve")}>Review payment</button>
+          </> : <>
           <label>Lightning invoice<textarea value={text} disabled={busy} placeholder="lnbc…" autoComplete="off" spellCheck={false} onChange={e => setText(e.target.value)} /></label>
           <button className="primary-button" disabled={busy || !text.trim()} onClick={preview}>Review payment</button>
+          </>}
         </>}
         <div role="status">{message}</div>
       </>}
