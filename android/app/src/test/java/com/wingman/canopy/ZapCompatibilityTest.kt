@@ -11,7 +11,7 @@ class ZapCompatibilityTest {
     private val club = "https://pay-spark.cluborange.org/lnurlp/$account/invoice"
     private val redirect = "https://lnaddress.com:42321/.well-known/lnurlp/alice"
 
-    private fun checkZap(domain: String, callback: String, identifier: String, location: String? = null): LightningInvoice {
+    private fun checkZap(domain: String, callback: String, identifier: String, location: String? = null, canonical: (JSONObject) -> Unit = {}): LightningInvoice {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val url = request.url
@@ -26,6 +26,10 @@ class ZapCompatibilityTest {
                 if (location != null) assertEquals(redirect, url.toString())
                 val info = fixtureInfo().put("callback", callback)
                     .put("metadata", fixtureMetadata.replace("pete@pay.example", identifier))
+                if (url.host == "getalby.com") {
+                    assertEquals("https://getalby.com/.well-known/lnurlp/alice", url.toString())
+                    canonical(info)
+                }
                 if (location != null) info.put("nostrPubkey", "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
                 fixtureResponse(request, info.toString())
             }
@@ -35,6 +39,24 @@ class ZapCompatibilityTest {
                 Event("id", "pubkey", now(), 9734, listOf(listOf("relays", "wss://relay.example")), "https://example.com/a/b ⚡")
             }
         }
+    }
+
+    @Test fun customDomainZapRequiresIndependentAlbyMatch() {
+        val callback = "https://getalby.com/lnurlp/alice/callback"
+        val alias = "alice@getalby.com"
+        var checks = 0
+        assertEquals(21L, checkZap("custom.example", callback, alias) { checks++ }.sats)
+        assertEquals(1, checks)
+        for ((field, value) in mapOf("callback" to "$callback?other=1", "metadata" to fixtureMetadata,
+            "nostrPubkey" to "bb".repeat(32), "allowsNostr" to false, "maxSendable" to 99000,
+            "minSendable" to 2000, "tag" to "withdrawRequest")) {
+            assertThrows(WalletDenied::class.java) {
+                checkZap("custom.example", callback, alias) { it.put(field, value) }
+            }
+        }
+        assertThrows(WalletDenied::class.java) { checkZap("custom.example", callback, "bob@getalby.com") }
+        assertThrows(WalletDenied::class.java) { checkZap("custom.example", "$callback?recipient=bob", alias) }
+        assertThrows(WalletDenied::class.java) { checkZap("custom.example", callback.replace("getalby.com", "evil.example"), alias) }
     }
 
     @Test fun clubAliasMustMatchExactAccountAndProvider() {

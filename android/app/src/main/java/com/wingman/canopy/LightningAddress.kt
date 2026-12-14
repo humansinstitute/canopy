@@ -141,6 +141,7 @@ class LightningAddressClient(http: OkHttpClient) {
                 Regex("https://pay-spark[.]cluborange[.]org/lnurlp/([0-9a-f]{24})/invoice")
                     .matchEntire(rawCallback)?.groupValues?.get(1)
             else null
+            var albyAlias = false
             var descriptions = 0
             for (i in 0 until entries.length()) {
                 val pair = entries.getJSONArray(i)
@@ -149,14 +150,28 @@ class LightningAddressClient(http: OkHttpClient) {
                     "text/plain" -> { descriptions++; text = pair.getString(1) }
                     "text/identifier" -> {
                         val identifier = pair.getString(1).lowercase()
-                        require(identifier in addresses ||
-                            (clubId != null && identifier == "$clubId@pay-spark.cluborange.org"))
+                        if (zap != null && endpoint.host != "getalby.com" && identifier == "$local@getalby.com") {
+                            require(rawCallback == "https://getalby.com/lnurlp/$local/callback")
+                            albyAlias = true
+                        } else {
+                            require(identifier in addresses ||
+                                (clubId != null && identifier == "$clubId@pay-spark.cluborange.org"))
+                        }
                         if (pair.getString(1) == "$local@${endpoint.host}") exactIdentifier = true
                     }
                     "text/email" -> require(pair.getString(1).lowercase() in addresses)
                 }
             }
             require(descriptions == 1)
+            // Only corroborate same-name zap aliases at Alby's fixed discovery endpoint.
+            // Keep the original LNURL in the signed request and verify its invoice as usual.
+            if (albyAlias) {
+                val canonical = fetch(addressEndpoint("$local@getalby.com"))
+                require(canonical.getString("tag") == "payRequest" && canonical.opt("allowsNostr") == true)
+                require(canonical.getString("callback") == rawCallback && canonical.getString("metadata") == metadata)
+                require(canonical.getString("nostrPubkey") == info.getString("nostrPubkey"))
+                require(canonical.integer("minSendable") == min && canonical.integer("maxSendable") == max)
+            }
             // Only direct WoS payments can bind the recipient via a BOLT11 d tag.
             wosDescription = text.takeIf {
                 zap == null && endpoint.host == "walletofsatoshi.com" &&
@@ -166,7 +181,7 @@ class LightningAddressClient(http: OkHttpClient) {
             }
             require(callback.fragment == null && callback.queryParameterNames.none { it.lowercase() in setOf("amount", "nostr", "lnurl") })
         } catch (e: Exception) {
-            if (e is WalletDenied) throw e
+            if (e is CancellationException || e is WalletDenied) throw e
             throw WalletDenied("The Lightning provider returned invalid payment details.")
         }
         val lnurl = Bech32.encodeBytes("lnurl", endpoint.toString().toByteArray(), Bech32.Encoding.Bech32)

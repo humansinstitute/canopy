@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+Zap custom-domain Lightning addresses that use the same username on Alby. Canopy checks the payment details directly with Alby before signing and verifies the invoice against the signed zap.
+
 ## 0.4.1
 
 The wallet now uses the Canopy mark, violet actions and lilac balances, and follows your display theme throughout sending, receiving and history.
