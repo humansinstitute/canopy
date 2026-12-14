@@ -203,7 +203,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
 
   return <section ref={panel} className="lightning-wallet" aria-label="Lightning wallet">
     <div className="wallet-heading">
-      {home ? <h1><WalletIcon name="bolt"/>Wallet</h1> : <>
+      {home ? <h1><img className="brand-icon" src="/brand/voxel/canopy-icon-48.png" width="28" height="28" alt=""/>Wallet</h1> : <>
         <button className="wallet-icon" aria-label="Back to wallet" disabled={busy} onClick={() => go("Wallet")}><WalletIcon name="back"/></button>
         <h1>{mode}</h1>
       </>}
@@ -213,7 +213,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
     {!connection ? <div className="wallet-center">
       <h2>Connect a wallet</h2>
       <p>Save a Nostr Wallet Connect connection to send and receive sats.</p>
-      <button className="wallet-gold" onClick={onSettings}>Open settings</button>
+      <button className="wallet-primary" onClick={onSettings}>Open settings</button>
     </div> : home ? <>
       <div className="wallet-center">
         <span className="wallet-kicker">Lightning balance</span>
@@ -225,7 +225,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
       <button className="wallet-history" onClick={() => go("History")}><WalletIcon name="up"/>History</button>
       <div className="wallet-grid">
         <button className="wallet-outline" onClick={() => go("Receive")}>Receive</button>
-        <button className="wallet-gold" onClick={() => go("Send")}><WalletIcon name="camera"/>Send</button>
+        <button className="wallet-primary" onClick={() => go("Send")}><WalletIcon name="camera"/>Send</button>
       </div>
     </> : mode === "History" ? <>
       {readStatus && <p role="status">{readStatus}</p>}
@@ -259,7 +259,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
           <label>Amount in sats<input disabled={busy} value={amount} inputMode="numeric" placeholder="1000" onChange={e => { setSettingAmount(true); setAmount(e.target.value); }}/></label>
           <label>Note (optional)<input disabled={busy} maxLength={140} placeholder="Visible to the payer" value={note}
             onChange={e => { setSettingAmount(true); setNote(e.target.value); }}/></label>
-          <button disabled={busy || !amount} className="wallet-gold">Create invoice</button>
+          <button disabled={busy || !amount} className="wallet-primary">Create invoice</button>
         </form>
         {payment && <button disabled={busy} onClick={() => { setSettingAmount(false); setMessage(""); }}>Cancel</button>}
       </>}
@@ -269,7 +269,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
       {review.description && <p><bdi>{review.description}</bdi></p>}
       <p>Payment hash <code>{review.hash}</code></p>
       <p>Expires {new Date(review.expiresAt).toLocaleString()}. Wallet fees may apply. Payments are final.</p>
-      <button className="wallet-gold" disabled={busy} onClick={() => run("pay")}>Confirm payment</button>
+      <button className="wallet-primary" disabled={busy} onClick={() => run("pay")}>Confirm payment</button>
       <button disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>
     </div> : <>
       <WalletScanner disabled={busy || Boolean(suspended)} scanning={scanning} onRead={readPayment}
@@ -287,10 +287,10 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
           <label>Amount in sats<input value={addressAmount} disabled={busy} inputMode="numeric" placeholder="21"
             onChange={e => { setAddressAmount(e.target.value); setMessage(""); }} /></label>
           <p>Review requests an invoice from the provider. You’ll confirm before paying.</p>
-          <button className="wallet-gold" disabled={busy || !address.trim() || !addressAmount} onClick={() => run("resolve")}>Review payment</button>
+          <button className="wallet-primary" disabled={busy || !address.trim() || !addressAmount} onClick={() => run("resolve")}>Review payment</button>
         </> : <>
           <label>Lightning invoice<textarea value={text} disabled={busy} placeholder="lnbc…" autoComplete="off" spellCheck={false} onChange={e => setText(e.target.value)} /></label>
-          <button className="wallet-gold" disabled={busy || !text.trim()} onClick={() => preview(text)}>Review payment</button>
+          <button className="wallet-primary" disabled={busy || !text.trim()} onClick={() => preview(text)}>Review payment</button>
         </>}
       </div>}
     </>}

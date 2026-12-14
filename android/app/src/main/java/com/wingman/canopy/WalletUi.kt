@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -107,12 +106,7 @@ fun ZapDialog(model: CanopyModel, event: Event, initial: ZapOffer? = null, onClo
 private fun expiresAt(invoice: LightningInvoice) =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(invoice.expires * 1000))
 
-internal val WalletGold = Color(0xffffbf32)
-private val WalletMuted = Color(0xffb6b5bb)
-private val WalletShape = RoundedCornerShape(18.dp)
-
-@Composable
-private fun walletButton() = ButtonDefaults.buttonColors(containerColor = WalletGold, contentColor = Color.Black)
+private val WalletShape = RoundedCornerShape(12.dp)
 
 @Composable
 fun WalletPage(model: CanopyModel, settings: () -> Unit) {
@@ -177,16 +171,16 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
             }
         }
     }
-    val gold = WalletGold
-    MaterialTheme(colorScheme = darkColorScheme(primary = gold, onPrimary = Color.Black, surface = Color(0xff19191c))) {
-        Surface(Modifier.fillMaxSize(), contentColor = Color.White) {
+    val accent = Palette.lilac
+    Surface(Modifier.fillMaxSize(), color = Palette.bg, contentColor = Palette.fg) {
+        Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff080809), Color(0xff202024))))
+                Modifier.fillMaxSize()
                     .padding(horizontal = if (tab == "Scan") 0.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (home) Icon(Icons.Outlined.Bolt, null, tint = gold)
+                    if (home) { CanopyMark(28); Spacer(Modifier.width(8.dp)) }
                     else Spacer(Modifier.width(48.dp))
                     Text(when (tab) {
                         "Receive" -> "Lightning"
@@ -194,11 +188,11 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                         "Scan" -> "Scan to pay"
                         else -> tab
                     }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        color = if (home) gold else Color.White, textAlign = if (home) TextAlign.Start else TextAlign.Center)
+                        color = Palette.fg, textAlign = if (home) TextAlign.Start else TextAlign.Center)
                     if (home) IconButton(onClick = settings, enabled = !locked) {
-                        Icon(Icons.Outlined.Settings, "Wallet settings", tint = WalletMuted)
+                        Icon(Icons.Outlined.Settings, "Wallet settings", tint = Palette.fg2)
                     } else IconButton(onClick = { back() }, enabled = !locked) {
-                        Icon(Icons.Outlined.Close, "Close", tint = WalletMuted)
+                        Icon(Icons.Outlined.Close, "Close", tint = Palette.fg2)
                     }
                 }
                 if (locked) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -206,12 +200,12 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         if (!connected) {
-                            Text("Connect your wallet", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            Text("Connect your wallet", style = MaterialTheme.typography.headlineSmall, color = Palette.fg)
                             Text("Add a Nostr Wallet Connect link to send and receive sats.", Modifier.padding(16.dp),
-                                color = WalletMuted, textAlign = TextAlign.Center)
-                            Button(onClick = settings, colors = walletButton()) { Text("Open settings") }
+                                color = Palette.fg2, textAlign = TextAlign.Center)
+                            Button(onClick = settings, colors = filledButton()) { Text("Open settings") }
                         } else {
-                            Text("Lightning balance", color = WalletMuted)
+                            Text("Lightning balance", color = Palette.fg2)
                             val value = balance?.let {
                                 java.text.DecimalFormat("#,##0.###", java.text.DecimalFormatSymbols(java.util.Locale.US))
                                     .format(java.math.BigDecimal.valueOf(it, 3))
@@ -219,28 +213,28 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                             Text(buildAnnotatedString {
                                 append(value)
                                 withStyle(SpanStyle(fontSize = 20.sp)) { append(" sats") }
-                            }, Modifier.padding(vertical = 12.dp), color = gold, textAlign = TextAlign.Center,
+                            }, Modifier.padding(vertical = 12.dp), color = accent, textAlign = TextAlign.Center,
                                 fontSize = when { value.length > 14 -> 21.sp; value.length > 9 -> 30.sp; else -> 44.sp },
                                 lineHeight = 48.sp)
                             OutlinedIconButton(enabled = !locked && !checking, onClick = { refresh++ }) {
-                                if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = gold, strokeWidth = 2.dp)
-                                else Icon(Icons.Outlined.Refresh, "Refresh balance", Modifier.size(20.dp), tint = WalletMuted)
+                                if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.Refresh, "Refresh balance", Modifier.size(20.dp), tint = Palette.fg2)
                             }
-                            if (balanceError.isNotBlank()) Text(balanceError, color = WalletMuted, textAlign = TextAlign.Center)
-                            if (state.message.isNotBlank()) Text(state.message, color = WalletMuted, textAlign = TextAlign.Center)
+                            if (balanceError.isNotBlank()) Text(balanceError, color = Palette.fg2, textAlign = TextAlign.Center)
+                            if (state.message.isNotBlank()) Text(state.message, color = Palette.fg2, textAlign = TextAlign.Center)
                         }
                     }
                     if (connected) {
                         TextButton(onClick = { go("History") }, enabled = !locked) {
-                            Icon(Icons.Outlined.KeyboardArrowUp, null, tint = WalletMuted)
-                            Text("History", color = WalletMuted)
+                            Icon(Icons.Outlined.KeyboardArrowUp, null, tint = Palette.fg2)
+                            Text("History", color = Palette.fg2)
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = { go("Receive") }, enabled = !locked, shape = WalletShape,
-                                border = BorderStroke(1.5.dp, gold), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                                border = BorderStroke(1.5.dp, accent), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
                                 contentPadding = PaddingValues(6.dp)) { Text("Receive", style = MaterialTheme.typography.titleMedium) }
                             Button(onClick = { raw = ""; sendAmount = ""; go("Scan") }, enabled = !locked, shape = WalletShape,
-                                colors = walletButton(), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                                colors = filledButton(), modifier = Modifier.weight(1f).heightIn(min = 58.dp),
                                 contentPadding = PaddingValues(6.dp)) {
                                 Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(20.dp))
                                 Text(" Send", style = MaterialTheme.typography.titleMedium)
@@ -262,7 +256,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-                        if (state.message.isNotBlank() && tab == "Amount") Text(state.message, color = WalletMuted)
+                        if (state.message.isNotBlank() && tab == "Amount") Text(state.message, color = Palette.fg2)
                         if (tab == "History") {
                             TransactionHistory(model.wallet, owner, binding)
                         } else if (tab == "Send") {
@@ -279,9 +273,9 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                                     label = { Text("Amount in sats") }, enabled = !locked, modifier = Modifier.fillMaxWidth(),
                                     singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                            } else if (raw.isBlank()) Text("Paste a Lightning invoice or enter name@example.com.", color = WalletMuted)
+                            } else if (raw.isBlank()) Text("Paste a Lightning invoice or enter name@example.com.", color = Palette.fg2)
                             Button(
-                                colors = walletButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                                colors = filledButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                                 enabled = raw.isNotBlank() && !locked,
                                 onClick = {
                                     if (isAddress) {
@@ -317,7 +311,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                             OutlinedTextField(note, { note = it.take(140) }, label = { Text("Note (optional)") },
                                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
-                            Button(colors = walletButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                            Button(colors = filledButton(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                                 enabled = amount.isNotBlank() && !locked, onClick = {
                                     val sats = amount.toLongOrNull()
                                     if (sats == null || sats !in 1..2_100_000_000_000_000L) error = "Enter a positive whole number of sats."
@@ -326,7 +320,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                         } else {
                             val bill = state.invoice
                             if (bill == null || bill.expires <= now()) {
-                                if (bill != null) Text("Invoice expired", color = WalletMuted)
+                                if (bill != null) Text("Invoice expired", color = Palette.fg2)
                                 AddressPanel(model.wallet, owner, binding)
                                 OutlinedButton(onClick = { go("Amount") }) {
                                     Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
@@ -334,7 +328,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                                 }
                             } else {
                                 ReceiveCode(bill.invoice, "${bill.sats} sats", true)
-                                Text("Expires ${expiresAt(bill)}", color = WalletMuted)
+                                Text("Expires ${expiresAt(bill)}", color = Palette.fg2)
                                 TextButton(onClick = { amount = ""; note = ""; model.wallet.clearInvoice() }) { Text("Back to address") }
                             }
                         }
@@ -356,7 +350,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(enabled = !locked, colors = walletButton(), onClick = {
+                Button(enabled = !locked, colors = filledButton(), onClick = {
                     balance = null
                     go("Wallet")
                     raw = ""
@@ -386,7 +380,7 @@ private fun <T> WalletRead(
         }
     }
     if (label != "Lightning Address" || result?.isFailure == true) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.fg)
         TextButton(onClick = { attempt++ }, enabled = result != null) { Text("Reload") }
     }
     val response = result
@@ -394,7 +388,7 @@ private fun <T> WalletRead(
         LinearProgressIndicator(Modifier.fillMaxWidth())
     } else if (response.isFailure) {
         val message = (response.exceptionOrNull() as? WalletDenied)?.message
-        Text(message ?: "Couldn’t load $label. Check the wallet and its relays.", color = WalletMuted)
+        Text(message ?: "Couldn’t load $label. Check the wallet and its relays.", color = Palette.fg2)
     } else {
         content(response.getOrThrow())
     }
@@ -408,8 +402,8 @@ private fun ReceiveCode(value: String, label: String, invoice: Boolean) {
     }
     if (qr != null) Image(qr, if (invoice) "Lightning invoice QR code" else "Lightning Address QR code",
         Modifier.widthIn(max = 310.dp).fillMaxWidth(.88f).aspectRatio(1f)
-            .clip(RoundedCornerShape(22.dp)).background(Color.White).padding(10.dp))
-    Text(label, style = MaterialTheme.typography.titleMedium, color = WalletGold, textAlign = TextAlign.Center)
+            .clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp))
+    Text(label, style = MaterialTheme.typography.titleMedium, color = Palette.lilac, textAlign = TextAlign.Center)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = { copy(context, value) }) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
@@ -425,7 +419,7 @@ private fun ReceiveCode(value: String, label: String, invoice: Boolean) {
 @Composable
 private fun AddressPanel(wallet: WalletController, owner: String, binding: String) {
     WalletRead("Lightning Address", { wallet.address(owner, binding) }) { address ->
-        if (address == null) Text("No address available. Create an invoice below.", color = WalletMuted)
+        if (address == null) Text("No address available. Create an invoice below.", color = Palette.fg2)
         else ReceiveCode(address, address, false)
     }
 }
@@ -433,15 +427,15 @@ private fun AddressPanel(wallet: WalletController, owner: String, binding: Strin
 @Composable
 private fun TransactionHistory(wallet: WalletController, owner: String, binding: String) {
     WalletRead("Recent transactions", { wallet.history(owner, binding) }) { transactions ->
-        if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = WalletMuted)
-        else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = WalletMuted)
+        if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = Palette.fg2)
+        else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = Palette.fg2)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
         transactions.forEach { tx ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val direction = if (tx.incoming) "Incoming" else "Outgoing"
-                Text("$direction · ${satText(tx.amountMsat)} sats", color = if (tx.incoming) WalletGold else Color.White, style = MaterialTheme.typography.titleMedium)
-                Text("${tx.status} · ${formatter.format(Date(tx.created * 1000))}", color = WalletMuted)
-                tx.feesMsat?.takeIf { it > 0 }?.let { Text("Fee · ${satText(it)} sats", color = WalletMuted) }
+                Text("$direction · ${satText(tx.amountMsat)} sats", color = if (tx.incoming) Palette.lilac else Palette.fg, style = MaterialTheme.typography.titleMedium)
+                Text("${tx.status} · ${formatter.format(Date(tx.created * 1000))}", color = Palette.fg2)
+                tx.feesMsat?.takeIf { it > 0 }?.let { Text("Fee · ${satText(it)} sats", color = Palette.fg2) }
             }
             HorizontalDivider()
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+The wallet now uses the Canopy mark, violet actions and lilac balances, and follows your display theme throughout sending, receiving and history.
+
 ## 0.4.0
 
 A simpler Lightning wallet with a centred balance, separate history, QR-first receiving, optional invoice notes and camera-first sending. Type, paste or choose a QR image, then review before paying.
