@@ -41,7 +41,9 @@ devices require separate validation; tests never silently post to public relays.
 
 The bottom **Wallet** tab uses the signed-in account’s encrypted, device-local NWC connection. Save it in Settings if needed. Balance, Receive and Send require the wallet to grant `get_balance`, `make_invoice` and `pay_invoice` respectively. The home screen checks the balance independently of the payment controls. In Receive, tap Amount / Note for a fixed whole-sat mainnet BOLT11 invoice with an optional description. Show the QR, copy it or share it. Check History for settlement.
 
-With `get_info`, Receive shows the registered `lud16` Lightning Address and a reusable QR. If the connection has no address, you can still request an invoice by entering sats and tapping Create invoice. History uses `list_transactions` for up to 20 entries, including unpaid invoices. Tap Reload to check settlement. History stays in memory while the tab is open.
+With `get_info`, Receive shows the registered `lud16` Lightning Address and a reusable QR. If the connection has no address, you can still request an invoice by entering sats and tapping Create invoice. History uses `list_transactions` for up to 20 entries, including unpaid invoices. Tap Reload to check settlement.
+
+Balance and History show the last successful result while refreshing. Check the last update time, particularly when the wallet is offline. The displayed snapshot cannot authorize a payment or confirm current settlement. Android Keystore AES-GCM protects the two device-local snapshots, each bound to the signed-in account and its saved wallet connection. Removing or replacing that connection clears both. The snapshots contain only the last update times, balance, and recent transaction directions, amounts, dates, fees and statuses. They exclude invoices, descriptions, payment proofs and wallet credentials.
 
 Swipe the bottom bar to reveal Wallet. Four full tabs and half the next tab fit at standard widths. The floating compose button is hidden in Wallet.
 
@@ -124,3 +126,15 @@ Geist and Geist Mono (`res/font/geist*.ttf`) are lossless TTF conversions of the
 ### Display and feed preferences
 
 Text size, line spacing and typeface (`DisplayPreferences` in `Theme.kt`) and the home feed "Show replies" switch are device-local preferences shared by every account, like the website's. They are never published or synced. Reply detection is `Event.isReply()` (NIP-10 marked, positional and `a` references); quotes and mention-only notes are kept.
+
+## Finding missing notes and names
+
+Canopy checks the signed note ID and expected author before displaying a reaction target. It combines inline NIP-19 links with NIP-18 quote tags. The local public database keeps notes by ID independently of the in-memory feed limit, including your own signed posts. It stores the latest profile with its avatar URL and the latest relay list by author. Clearing the public cache removes these records and relay lookup history. Public notes can accumulate until you clear them. Upgrading preserves existing records. An older version may already have discarded some notes.
+
+Visible items share a queue of up to 128 pending requests. Each batch handles up to 32 requests. After local lookup Canopy queries configured read and write relays, then tries up to four temporary public WSS destinations from hints and author write lists. Temporary connections receive only the relevant queries and never publish. Relay operators can see your IP and the IDs you request. Production relay connections require public addresses and refuse redirects, including after saving a suggestion.
+
+**Use Primal for missing notes and profiles** is off by default. Enabling and saving it allows unresolved public IDs and profile keys to reach Primal’s cache at `wss://cache2.primal.net/v1`. This may reveal reading interests. Canopy requests exact IDs with `events` and exact keys with `user_infos`, ignores auxiliary records and verifies event signatures locally.
+
+**Suggested relays** ranks up to eight candidates by distinct followed authors advertising each outbox, additional coverage beyond configured relays, unique recovered event IDs, matched query rate, average time and recency. A completed query with no matching event counts only as completed. Counts describe this device’s public lookup history. Choose **Add Read**, **Add Write** or **Add Both**, then **Save settings** to apply the change.
+
+For the opt-in live fixture, run `CANOPY_LIVE_PRIMAL=1 ./android/gradlew -p android testDebugUnitTest --tests '*RecoveryTest' --rerun-tasks`. The test sends one public note ID and one public author key. The offline instrumentation test `RecoveryDeviceTest` uses a separate disposable database and a generated signing identity.

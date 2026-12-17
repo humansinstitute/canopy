@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4
+
+Activity previews the verified note behind a reaction. Canopy keeps public notes and profiles on the device, resolves quotes and missing names while you read, and offers a retry when a lookup fails. Settings shows relay suggestions and an optional Primal lookup service, off by default.
+
+## 0.4.3
+
+Wallet balance and recent transactions stay visible while refreshing or offline. Each panel shows its last update time. Canopy encrypts these snapshots on the device and clears them when the wallet is removed or replaced.
+
 ## 0.4.2
 
 Zap custom-domain Lightning addresses that use the same username on Alby. Canopy checks the payment details directly with Alby before signing and verifies the invoice against the signed zap.

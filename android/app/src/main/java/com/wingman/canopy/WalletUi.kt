@@ -138,7 +138,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
     }
     fun back() = go(if (tab == "Amount") "Receive" else "Wallet")
     BackHandler(enabled = tab != "Wallet" && review == null) { if (!locked) back() }
-    var balance by remember(owner, binding) { mutableStateOf<Long?>(null) }
+    var balance by remember(owner, binding) { mutableStateOf<WalletSnapshot<Long>?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var checking by remember { mutableStateOf(false) }
     var balanceError by remember(owner, binding) { mutableStateOf("") }
@@ -147,12 +147,14 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
         checking = true
         balanceError = ""
         try {
-            balance = model.wallet.balance(owner, binding)
-        } catch (e: CancellationException) {
-            throw e
+            if (balance == null) balance = model.storage.cachedPanel(owner, binding, WalletPanel.Balance)
+            val current = WalletSnapshot(model.wallet.balance(owner, binding))
+            balance = current
+            model.storage.savePanel(owner, binding, WalletPanel.Balance, current)
         } catch (_: Exception) {
-            balance = null
-            balanceError = "Balance unavailable. Check wallet permissions."
+            ensureActive()
+            balanceError = if (balance == null) "Balance unavailable. Check wallet permissions."
+                else "Couldn’t refresh. Showing the last known balance."
         } finally {
             checking = false
         }
@@ -206,7 +208,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                             Button(onClick = settings, colors = filledButton()) { Text("Open settings") }
                         } else {
                             Text("Lightning balance", color = Palette.fg2)
-                            val value = balance?.let {
+                            val value = balance?.value?.let {
                                 java.text.DecimalFormat("#,##0.###", java.text.DecimalFormatSymbols(java.util.Locale.US))
                                     .format(java.math.BigDecimal.valueOf(it, 3))
                             } ?: "—"
@@ -216,6 +218,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                             }, Modifier.padding(vertical = 12.dp), color = accent, textAlign = TextAlign.Center,
                                 fontSize = when { value.length > 14 -> 21.sp; value.length > 9 -> 30.sp; else -> 44.sp },
                                 lineHeight = 48.sp)
+                            balance?.let { SnapshotTime(it.updated, checking) }
                             OutlinedIconButton(enabled = !locked && !checking, onClick = { refresh++ }) {
                                 if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
                                 else Icon(Icons.Outlined.Refresh, "Refresh balance", Modifier.size(20.dp), tint = Palette.fg2)
@@ -258,7 +261,7 @@ fun WalletPage(model: CanopyModel, settings: () -> Unit) {
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                         if (state.message.isNotBlank() && tab == "Amount") Text(state.message, color = Palette.fg2)
                         if (tab == "History") {
-                            TransactionHistory(model.wallet, owner, binding)
+                            key(owner, binding) { TransactionHistory(model, owner, binding) }
                         } else if (tab == "Send") {
                             TextButton(onClick = { go("Scan") }, enabled = !locked) {
                                 Icon(Icons.Outlined.QrCodeScanner, null)
@@ -425,8 +428,41 @@ private fun AddressPanel(wallet: WalletController, owner: String, binding: Strin
 }
 
 @Composable
-private fun TransactionHistory(wallet: WalletController, owner: String, binding: String) {
-    WalletRead("Recent transactions", { wallet.history(owner, binding) }) { transactions ->
+private fun SnapshotTime(updated: Long, refreshing: Boolean) {
+    val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(updated * 1000))
+    Text((if (refreshing) "Refreshing… · " else "") + "Last updated $date",
+        style = MaterialTheme.typography.bodySmall, color = Palette.fg2, textAlign = TextAlign.Center)
+}
+
+@Composable
+private fun TransactionHistory(model: CanopyModel, owner: String, binding: String) {
+    var snapshot by remember { mutableStateOf<WalletSnapshot<List<WalletTransaction>>?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var loading by remember(attempt) { mutableStateOf(true) }
+    var error by remember(attempt) { mutableStateOf("") }
+    LaunchedEffect(attempt) {
+        try {
+            if (snapshot == null) snapshot = model.storage.cachedPanel(owner, binding, WalletPanel.History)
+            val current = WalletSnapshot(model.wallet.history(owner, binding))
+            snapshot = current
+            model.storage.savePanel(owner, binding, WalletPanel.History, current)
+        } catch (e: Exception) {
+            ensureActive()
+            error = if (snapshot != null) "Couldn’t refresh. Showing the last known history."
+                else (e as? WalletDenied)?.message ?: "Couldn’t load history. Check the wallet and its relays."
+        } finally {
+            loading = false
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Recent transactions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.fg)
+        TextButton(onClick = { attempt++ }, enabled = !loading) { Text("Reload") }
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (error.isNotEmpty()) Text(error, color = Palette.fg2)
+    snapshot?.let {
+        SnapshotTime(it.updated, loading)
+        val transactions = it.value
         if (transactions.isEmpty()) Text("No transactions returned by your wallet.", color = Palette.fg2)
         else Text("Up to $HISTORY_LIMIT recent transactions from your wallet", color = Palette.fg2)
         val formatter = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)

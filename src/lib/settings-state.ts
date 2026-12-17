@@ -1,3 +1,4 @@
+import { clearWalletCache } from "./wallet-cache";
 import { Subject } from "rxjs";
 
 export type SettingName = "network" | "nwc" | "zap";
@@ -25,7 +26,9 @@ export function readSetting(pubkey: string, name: SettingName): SettingRegister 
 }
 
 export function writeSettingsState(state: SettingsState): void {
+  const previous = readSetting(state.pubkey, "nwc")?.value ?? localStorage.getItem("canopy.nwc." + state.pubkey);
   localStorage.setItem(key(state.pubkey), JSON.stringify(state));
+  if (state.fields.nwc && previous !== state.fields.nwc.value) clearWalletCache(state.pubkey);
 }
 
 export function changeSetting(pubkey: string, name: SettingName, value: unknown): void {

@@ -1,3 +1,4 @@
+import { readSnapshot, saveSnapshot, type Snapshot } from "../lib/wallet-cache";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { addressWithNwc, balanceWithNwc, historyWithNwc, loadNwcConnection, makeInvoiceWithNwc, payInvoiceWithNwc, WalletDeclined } from "../lib/nwc";
@@ -22,7 +23,7 @@ const duplicate = "Already attempted in this tab. Check the payment in your wall
 const invalid = "Paste an unexpired mainnet Lightning invoice with a fixed amount in whole sats.";
 
 type Screen = "Wallet" | "Receive" | "Send" | "History";
-type Transaction = Awaited<ReturnType<typeof historyWithNwc>>[number];
+
 
 export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: Props) {
   const [mode, setMode] = useState<Screen>("Wallet");
@@ -30,7 +31,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
   const [settingAmount, setSettingAmount] = useState(false);
   const [note, setNote] = useState("");
   const [lud16, setLud16] = useState<string>();
-  const [history, setHistory] = useState<Transaction[]>();
+  const [history, setHistory] = useState<Snapshot<"history">>();
   const [readStatus, setReadStatus] = useState("");
   const [reload, setReload] = useState(0);
   const [byAddress, setByAddress] = useState(false);
@@ -40,7 +41,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
   const [text, setText] = useState("");
   const [receive, setReceive] = useState<Invoice>();
   const [review, setReview] = useState<Invoice>();
-  const [balance, setBalance] = useState<number>();
+  const [balance, setBalance] = useState<Snapshot<"balance">>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -63,26 +64,44 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
     if (loadNwcConnection(pubkey) !== connection) {
       setReadStatus("Wallet changed. Reload Canopy to continue."); return;
     }
+    const current = () => active && loadNwcConnection(pubkey) === connection;
+    if (mode === "Wallet" || mode === "History") {
+      setReadStatus("Refreshing…");
+      if (mode === "Wallet") void readSnapshot(pubkey, connection, "balance").then(saved => {
+        if (saved && current()) setBalance(existing => existing ?? saved);
+      });
+      else void readSnapshot(pubkey, connection, "history").then(saved => {
+        if (saved && current()) setHistory(existing => existing ?? saved);
+      });
+    }
     // Background reads never lock Send or Receive. Ignore stale replies after navigating.
     const task = window.setTimeout(async () => {
       try {
         if (mode === "Wallet") {
-          setBalance(undefined); setReadStatus("Checking balance…");
           const sats = await balanceWithNwc(connection, pool);
-          if (active) { setBalance(sats); setReadStatus(""); }
+          if (current()) {
+            const saved = { at: Date.now(), value: sats };
+            setBalance(saved);
+            setReadStatus("");
+            void saveSnapshot(pubkey, connection, "balance", saved, () => loadNwcConnection(pubkey) === connection);
+          }
         } else if (mode === "Receive") {
           setReadStatus("Checking for a Lightning address…");
           const address = await addressWithNwc(connection, pool);
           if (active) { setLud16(address); setReadStatus(address ? "" : "No Lightning address registered."); }
         } else if (mode === "History") {
-          setReadStatus("Loading transactions…");
           const rows = await historyWithNwc(connection, pool);
-          if (active) { setHistory(rows); setReadStatus(""); }
+          if (current()) {
+            const saved = { at: Date.now(), value: rows };
+            setHistory(saved);
+            setReadStatus("");
+            void saveSnapshot(pubkey, connection, "history", saved, () => loadNwcConnection(pubkey) === connection);
+          }
         }
       } catch {
         if (!active) return;
-        setReadStatus(mode === "Wallet" ? "Balance unavailable. Check get_balance permission."
-          : mode === "History" ? "History unavailable. Check list_transactions permission."
+        setReadStatus(mode === "Wallet" ? "Couldn’t refresh balance. Check get_balance permission."
+          : mode === "History" ? "Couldn’t refresh history. Check list_transactions permission."
           : "Address unavailable. Check get_info permission or create an invoice.");
       }
     }, 0);
@@ -93,7 +112,7 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
     setMode(screen); setReview(undefined); setMessage(""); setReadStatus("");
     setScanning(screen === "Send" && Boolean(navigator.mediaDevices?.getUserMedia));
     setByAddress(false); setAddress(""); setAddressAmount(""); setText("");
-    setSettingAmount(false); setHistory(undefined); setLud16(undefined);
+    setSettingAmount(false); setLud16(undefined);
     if (screen === "Receive" && receive && receive.expiresAt <= Date.now()) setReceive(undefined);
     panel.current?.scrollIntoView?.({ block: "start" });
   }
@@ -134,7 +153,6 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
         if (attempts.has(review.hash) || (pendingKey && uncertain.has(pendingKey))) { setMessage(duplicate); return; }
         attempts.add(review.hash);
         if (pendingKey) uncertain.add(pendingKey);
-        setBalance(undefined);
         const paid = await payInvoiceWithNwc(connection, review.invoice, pool, 60_000);
         await checkPaymentProof(paid.preimage, review.hash);
         if (pendingKey) uncertain.delete(pendingKey);
@@ -199,6 +217,8 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
   }
 
   const home = mode === "Wallet";
+  const snapshot = home ? balance : history;
+  const updated = snapshot && <p>Last updated {new Date(snapshot.at).toLocaleString()}</p>;
   const refresh = <button className="wallet-icon" aria-label="Refresh" onClick={() => setReload(n => n + 1)}><WalletIcon name="refresh"/></button>;
 
   return <section ref={panel} className="lightning-wallet" aria-label="Lightning wallet">
@@ -217,7 +237,8 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
     </div> : home ? <>
       <div className="wallet-center">
         <span className="wallet-kicker">Lightning balance</span>
-        <div className="wallet-balance">{balance === undefined ? "—" : balance.toLocaleString()} <span>sats</span></div>
+        <div className="wallet-balance">{balance === undefined ? "—" : balance.value.toLocaleString()} <span>sats</span></div>
+        {updated}
         {refresh}
         {readStatus && <p role="status">{readStatus}</p>}
         {message && <p role="status">{message}</p>}
@@ -229,8 +250,9 @@ export function WalletPage({ connection, onSettings, pubkey, pool, suspended }: 
       </div>
     </> : mode === "History" ? <>
       {readStatus && <p role="status">{readStatus}</p>}
-      {history && !history.length && <p>No recent transactions.</p>}
-      {history?.map((item, index) => <div className="wallet-row" key={index}>
+      {updated}
+      {history && !history.value.length && <p>No recent transactions.</p>}
+      {history?.value.map((item, index) => <div className="wallet-row" key={index}>
         <div><strong>{item.incoming ? "Incoming" : "Outgoing"}</strong>
           <small>{new Date(item.created * 1000).toLocaleString()}</small></div>
         <div><strong>{item.incoming ? "+" : "−"}{item.sats.toLocaleString()} sats</strong>

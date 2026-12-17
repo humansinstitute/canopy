@@ -11,6 +11,7 @@ test("centered wallet, history, shareable QR, camera and photo review without pa
   const service = getPublicKey(wallet);
   const uri = `nostr+walletconnect://${service}?relay=wss%3A%2F%2Fwallet.example&secret=${bytesToHex(generateSecretKey())}`;
   const requests: string[] = [];
+  let offline = false;
   const invoice = boundInvoice("Dinner");
   const created_at = Math.floor(Date.now() / 1000);
   const subscriptions = new Map<string, string>();
@@ -30,6 +31,7 @@ test("centered wallet, history, shareable QR, camera and photo review without pa
       const key = nip44.v2.utils.getConversationKey(wallet, value.pubkey);
       const { method, params } = JSON.parse(nip44.v2.decrypt(value.content, key));
       requests.push(method);
+      if (offline) return;
       if (method === "make_invoice") expect(params).toEqual({ amount: 21000, description: "Dinner" });
       const result = {
         get_info: { lud16: "alice@example.com" },
@@ -108,4 +110,14 @@ test("centered wallet, history, shareable QR, camera and photo review without pa
   await capture.setInputFiles({name: "camera.png", mimeType: "image/png", buffer: code});
   await expect(page.getByText("Pay 21 sats?")).toBeVisible();
   expect(requests).not.toContain("pay_invoice");
+  // Start a new page with the same local storage and a silent wallet.
+  offline = true;
+  await page.goto("/wallet");
+  await expect(page.getByText(/720,332/)).toBeVisible();
+  await expect(page.getByText("Refreshing…")).toBeVisible();
+  await expect(page.getByText(/Last updated/)).toBeVisible();
+  await click("History");
+  await expect(page.getByText("+12 sats")).toBeVisible();
+  await expect(page.getByText("Refreshing…")).toBeVisible();
+  await shot("cached-history");
 });

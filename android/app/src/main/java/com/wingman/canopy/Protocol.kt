@@ -210,7 +210,7 @@ fun notificationType(e: Event, account: String): String? =
     if (e.pubkey == account || account !in e.values("p")) null
     else
         when (e.kind) {
-            7 -> "Reaction"
+            7 -> if (reactionPointer(e, account) != null) "Reaction" else null
             6,
             16 -> "Repost"
             1 -> if (e.parent() != null) "Reply" else "Mention"
@@ -235,7 +235,7 @@ fun lookmarkTargets(events: List<Event>, followed: Set<String>): Map<String, Lis
         .take(40)
         .associate { it.toPair() }
 
-data class Pointer(val kind: String, val key: String, val relays: List<String> = emptyList())
+data class Pointer(val kind: String, val key: String, val relays: List<String> = emptyList(), val author: String? = null) : java.io.Serializable
 
 fun pointer(value: String): Pointer? = runCatching {
     val text = value.trim()
@@ -256,7 +256,7 @@ fun pointer(value: String): Pointer? = runCatching {
         is NPub -> Pointer("profile", e.hex)
         is NProfile -> Pointer("profile", e.hex, e.relay.map { it.url }.filter(::safeRelay).take(4))
         is NNote -> Pointer("event", e.hex)
-        is NEvent -> Pointer("event", e.hex, e.relay.map { it.url }.filter(::safeRelay).take(4))
+        is NEvent -> Pointer("event", e.hex, e.relay.map { it.url }.filter(::safeRelay).take(4), e.author)
         else -> null
     }
 }

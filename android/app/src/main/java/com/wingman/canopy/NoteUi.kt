@@ -195,15 +195,7 @@ fun NoteCard(
     val videos = remember(links) {
         links.filter { Regex("\\.(mp4|webm|mov|m3u8)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(it) }.take(4)
     }
-    val refs =
-        remember(event.content) {
-            Regex("nostr:(?:npub1|nprofile1|note1|nevent1)[a-z0-9]+", RegexOption.IGNORE_CASE)
-                .findAll(event.content)
-                .mapNotNull { pointer(it.value) }
-                .distinct()
-                .take(8)
-                .toList()
-        }
+    val refs = remember(event.id) { references(event) }
     val warning = event.tags.find { it.firstOrNull() == "content-warning" }?.let { it.getOrNull(1)?.ifBlank { null } ?: "Sensitive content" }
     val groups = remember(reactionIndex[event.id], accountUi) {
         summarizeReactions(reactionIndex[event.id].orEmpty(), event.id, accountUi)
@@ -296,11 +288,11 @@ fun NoteCard(
             }
         } else {
             val prose =
-                remember(event.content, images, videos) {
+                remember(event.id, images, videos) {
                     var value = (images + videos).fold(event.content) { text, url -> text.replace(url, "") }
                     value =
                         Regex("nostr:(?:note1|nevent1)[a-z0-9]+", RegexOption.IGNORE_CASE).replace(value) { match ->
-                            if (pointer(match.value)?.kind == "event") "" else match.value
+                            if (refs.any { it.kind == "event" && it.key == pointer(match.value)?.key }) "" else match.value
                         }
                     value.trim()
                 }
@@ -323,15 +315,10 @@ fun NoteCard(
                 }
             if (prose.length > 700)
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Read more") }
+            val openPointer = LocalOpenPointer.current
             refs.forEach { ref ->
-                val target = eventsUi.find { it.id == ref.key }
-                Panel(Modifier.padding(end = 8.dp), onClick = { if (ref.kind == "profile") onProfile(ref.key) else onEvent(ref.key) }) {
-                    Text(
-                        if (ref.kind == "profile") model.name(ref.key) else target?.let { model.name(it.pubkey) } ?: "Referenced event",
-                        color = Accent,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(target?.content?.take(160) ?: short(ref.key), color = Palette.fg2, style = MaterialTheme.typography.bodyMedium)
+                ReferencePreview(model, ref) {
+                    if (openPointer != null) openPointer(ref) else if (ref.kind == "profile") onProfile(ref.key) else onEvent(ref.key)
                 }
             }
             images.forEachIndexed { i, url ->

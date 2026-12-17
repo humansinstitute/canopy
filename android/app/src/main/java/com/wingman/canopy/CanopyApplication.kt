@@ -12,11 +12,17 @@ data class NativeDependencies(
         OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)
             .callTimeout(25, TimeUnit.SECONDS)
-            .build()
+            .build(),
+    val relayHttp: OkHttpClient = http.publicRelayClient(),
 )
 
 class CanopyApplication : Application(), coil3.SingletonImageLoader.Factory {
     var dependencies = NativeDependencies()
+
+    private val publicImages by lazy {
+        dependencies.http.newBuilder().dns(PublicDns).proxy(java.net.Proxy.NO_PROXY)
+            .followSslRedirects(false).build()
+    }
 
     override fun newImageLoader(context: android.content.Context) =
         coil3.ImageLoader.Builder(context)
@@ -25,7 +31,7 @@ class CanopyApplication : Application(), coil3.SingletonImageLoader.Factory {
                 add(coil3.svg.SvgDecoder.Factory())
                 add(
                     coil3.network.okhttp.OkHttpNetworkFetcherFactory(
-                        callFactory = { dependencies.http }
+                        callFactory = { publicImages }
                     )
                 )
             }

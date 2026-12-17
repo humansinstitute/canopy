@@ -170,7 +170,10 @@ fun Field(
 @Composable
 fun Avatar(model: CanopyModel, key: String, size: Int = 42) {
     val eventsUi by model.events.collectAsStateWithLifecycle()
-    val profile = remember(eventsUi, key) { model.profile(key) }
+    val recovered by model.recovery.results.collectAsStateWithLifecycle()
+    val settings by model.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(key, settings) { model.recovery.request(Pointer("profile", key)) }
+    val profile = remember(eventsUi, recovered, key) { model.profile(key) }
     val picture = profile.optString("picture")
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(Palette.fill),
@@ -343,7 +346,8 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
     val snackbar = remember { SnackbarHostState() }
     fun open(p: Pointer) {
         nav.navigate("${p.kind}/${p.key}")
-        model.open(p)
+        nav.currentBackStackEntry?.savedStateHandle?.set("pointer", p)
+        if (p.kind == "profile") model.recovery.request(p)
     }
     fun compose(e: Event?, q: Boolean) {
         composeTargetJson = e?.json()?.toString()
@@ -424,6 +428,7 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (busy || signerBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.lilac, trackColor = Palette.fill)
+            CompositionLocalProvider(LocalOpenPointer provides ::open) {
             NavHost(nav, "feed", Modifier.weight(1f)) {
                 composable("feed") {
                     if (account == null) Welcome(model, busy)
@@ -460,10 +465,12 @@ fun CanopyApp(model: CanopyModel, links: MutableStateFlow<IncomingLink?>, consum
                 }
                 composable("event/{key}") { back ->
                     val key = back.arguments?.getString("key") ?: return@composable
-                    ThreadPage(model, key, { open(Pointer("profile", it)) }, { open(Pointer("event", it)) }, ::compose, { media = it }, { zap = it })
+                    val original = back.savedStateHandle.get<Pointer>("pointer") ?: Pointer("event", key)
+                    ThreadPage(model, original, { open(Pointer("profile", it)) }, { open(Pointer("event", it)) }, ::compose, { media = it }, { zap = it })
                 }
             }
         }
+    }
     }
     if (composer) ComposerDialog(model, composeTarget, quote) { composer = false }
     if (profileEdit && account != null) ProfileEditor(model, account!!) { profileEdit = false }

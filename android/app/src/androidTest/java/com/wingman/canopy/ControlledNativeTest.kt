@@ -268,7 +268,7 @@ class ControlledNativeTest {
                         )
                     }
                     .build()
-            )
+            ).let { it.copy(relayHttp = it.http) } // Controlled loopback fixture only.
         val device = UiDevice.getInstance(instrumentation)
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->

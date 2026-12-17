@@ -20,7 +20,8 @@ data class ZapOffer(
 class CanopyModel(app: Application) : AndroidViewModel(app) {
     val storage = AccountStorage(app)
     val cache = EventCache(app)
-    val transport = RelayTransport(viewModelScope, (app as CanopyApplication).dependencies.http)
+    val transport = RelayTransport(viewModelScope, (app as CanopyApplication).dependencies.relayHttp)
+    val recovery = Recovery(this, viewModelScope)
     val signer = AmberSigner()
     val media = NativeServices(transport)
     val wallet = WalletController(this, viewModelScope)
@@ -134,6 +135,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         if (generation != accountGeneration) return
         subscriptions.forEach { it() }
         subscriptions.clear()
+        recovery.reset()
         wallet.reset()
         paidNotes.value = key?.let { storage.paidZaps(it).groupBy(NoteZap::note) }.orEmpty()
         account.value = key
@@ -267,7 +269,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
                 .filter { hexKey.matches(it) }
                 .distinct()
         authors.chunked(64).forEach { batch ->
-            fetch(listOf(filter(listOf(0), batch, limit = 256))).forEach(::ingest)
+            fetch(listOf(filter(listOf(0, 10002), batch, limit = 256))).forEach(::ingest)
         }
         flush()
         if (account.value == key && transport.status.value.any { it.value })
@@ -454,7 +456,8 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun profile(key: String): JSONObject = runCatching {
-        JSONObject(latest(events.value, 0, key)?.content ?: "{}")
+        val current = latest(events.value, 0, key)
+        JSONObject(latest(listOfNotNull(current, recovery.profiles[key]), 0, key)?.content ?: "{}")
     }
         .getOrDefault(JSONObject())
 
@@ -482,23 +485,15 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
 
     fun open(pointer: Pointer) = viewModelScope.launch {
         try {
-            if (pointer.relays.isNotEmpty())
-                transport.configure(
-                    (settings.value.read + settings.value.write + pointer.relays).distinct()
-                )
+            recovery.request(pointer, retry = true)
             val filters =
                 if (pointer.kind == "profile") listOf(filter(listOf(0, 1), listOf(pointer.key)))
-                else
-                    listOf(
-                        filter(ids = listOf(pointer.key)),
-                        filter(listOf(1), tag = "e" to listOf(pointer.key)),
-                    )
-            transport
-                .fetch(filters, targets = (settings.value.read + pointer.relays).toSet())
+                else listOf(filter(listOf(1), tag = "e" to listOf(pointer.key)))
+            transport.fetch(filters, targets = settings.value.read.toSet())
                 .forEach(::ingest)
             flush()
             if (pointer.kind == "event") {
-                val e = events.value.find { it.id == pointer.key }
+                val e = events.value.find(pointer::matches) ?: recovery.results.value[pointer.key]?.takeIf(pointer::matches)
                 val ids = listOfNotNull(e?.root(), e?.parent()).distinct()
                 if (ids.isNotEmpty()) {
                     fetch(listOf(filter(ids = ids), filter(listOf(1), tag = "e" to ids)))
@@ -529,6 +524,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
         require(account.value == key && generation == accountGeneration) {
             "Account changed; publication cancelled."
         }
+        if (signed.kind == 1) cache.put(listOf(signed))
         val (accepted, total) =
             transport.publish(signed, settings.value.write) {
                 account.value == key && generation == accountGeneration
@@ -799,6 +795,7 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     fun saveSettings(value: NetworkSettings) {
         account.value?.let {
             storage.put(it, "network", value.json())
+            recovery.reset()
             settings.value = value
             reconnect()
             message.value = "Settings saved on this device."
@@ -808,12 +805,14 @@ class CanopyModel(app: Application) : AndroidViewModel(app) {
     fun resetSettings() {
         account.value?.let {
             storage.put(it, "network", "")
+            recovery.reset()
             settings.value = NetworkSettings.profile(events.value, it)
             reconnect()
         }
     }
 
     fun clearCache() = action {
+        recovery.reset()
         cache.clear()
         events.value = emptyList()
         message.value = "Public event cache cleared."

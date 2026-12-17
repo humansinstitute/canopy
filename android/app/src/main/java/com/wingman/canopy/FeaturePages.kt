@@ -137,10 +137,15 @@ fun ActivityPage(model: CanopyModel, open: (Pointer) -> Unit) {
                 Empty("Nothing new yet", "Notifications from your active relays will appear here.")
             }
         items(notifications, key = { it.id }) { e ->
+            val recovered by model.recovery.results.collectAsStateWithLifecycle()
+            val reaction = reactionPointer(e, key)
+            val verified = reaction?.let { ref -> events.any(ref::matches) || recovered[ref.key]?.let(ref::matches) == true } == true
             Panel(
                 onClick = {
                     val target = if (e.kind == 1) e.id else e.values("e").lastOrNull()
-                    if (target != null) open(Pointer("event", target))
+                    if (reaction != null) {
+                        if (verified) open(reaction) else model.recovery.request(reaction, true)
+                    } else if (target != null) open(Pointer("event", target))
                     else open(Pointer("profile", e.pubkey))
                 }
             ) {
@@ -150,7 +155,7 @@ fun ActivityPage(model: CanopyModel, open: (Pointer) -> Unit) {
                         Text(model.name(e.pubkey), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
                             when (notificationType(e, key)) {
-                                "Reaction" -> "reacted to your note"
+                                "Reaction" -> if (verified) "reacted to your note" else "reacted"
                                 "Repost" -> "reposted your note"
                                 "Reply" -> "replied"
                                 else -> "mentioned you"
@@ -165,6 +170,7 @@ fun ActivityPage(model: CanopyModel, open: (Pointer) -> Unit) {
                         else Text(e.content.take(40), color = Palette.fg2, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                if (reaction != null) ReferencePreview(model, reaction) { open(reaction) }
                 if (e.kind == 1)
                     Text(e.content.take(200), style = readingStyle(), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
@@ -397,19 +403,22 @@ fun ProfilePage(
 @Composable
 fun ThreadPage(
     model: CanopyModel,
-    key: String,
+    pointer: Pointer,
     onProfile: (String) -> Unit,
     onEvent: (String) -> Unit,
     onCompose: (Event?, Boolean) -> Unit,
     onMedia: (String) -> Unit,
     onZap: (Event) -> Unit,
 ) {
-    val events by model.events.collectAsStateWithLifecycle()
-    val focus = events.find { it.id == key }
+    val key = pointer.key
+    val feed by model.events.collectAsStateWithLifecycle()
+    val recovered by model.recovery.results.collectAsStateWithLifecycle()
+    val events = remember(feed, recovered, pointer) { threadEvents(feed, recovered.values, pointer) }
+    val focus = events.find { it.kind == 1 && it.id == key }
     val root = focus?.root() ?: key
     val thread = threadRows(events, root, key)
     var collapsed by rememberSaveable(key) { mutableStateOf(listOf<String>()) }
-    LaunchedEffect(key) { model.open(Pointer("event", key)) }
+    LaunchedEffect(pointer) { model.open(pointer) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 90.dp),
@@ -417,14 +426,11 @@ fun ThreadPage(
     ) {
         item {
             Heading("Thread", "${thread.size} ${if (thread.size == 1) "note" else "notes"} loaded")
-            TextButton(onClick = { model.open(Pointer("event", key)) }) { Text("Refresh thread") }
+            TextButton(onClick = { model.open(pointer) }) { Text("Refresh thread") }
         }
         if (focus == null)
             item {
-                Empty(
-                    "Note not available",
-                    "This note is missing from your cache or read relays. Refresh when connected.",
-                )
+                ReferencePreview(model, pointer) { onEvent(key) }
             }
         if (root != key && events.none { it.id == root })
             item {
@@ -451,5 +457,40 @@ fun ThreadPage(
                     }
             }
         }
+    }
+}
+
+val LocalOpenPointer = staticCompositionLocalOf<((Pointer) -> Unit)?> { null }
+
+fun threadEvents(feed: List<Event>, recovered: Collection<Event>, p: Pointer) =
+    (feed + recovered).filter { it.id != p.key || p.matches(it) }.distinctBy { it.id }
+
+@Composable
+fun ReferencePreview(model: CanopyModel, p: Pointer, open: () -> Unit) {
+    val events by model.events.collectAsStateWithLifecycle()
+    val recovered by model.recovery.results.collectAsStateWithLifecycle()
+    val failed by model.recovery.missing.collectAsStateWithLifecycle()
+    val settings by model.settings.collectAsStateWithLifecycle()
+    val target = events.firstOrNull(p::matches) ?: recovered[p.key]?.takeIf(p::matches)
+    LaunchedEffect(p, settings, target == null) { if (target == null) model.recovery.request(p) }
+    when {
+        target != null -> Panel(onClick = open) {
+            val author = target.pubkey
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Avatar(model, author, 24)
+                Text(model.name(author), color = Accent, style = MaterialTheme.typography.titleSmall)
+            }
+            if (target.kind == 1) Text(
+                when {
+                    author in model.muted() -> "Muted author"
+                    target.tags.any { it.firstOrNull() == "content-warning" } -> "Content warning"
+                    else -> target.content.take(200).ifBlank { "Open note" }
+                }, maxLines = 4, style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        failed.any { it.identity == p.identity } -> TextButton(onClick = { model.recovery.request(p, true) }) {
+            Text("Couldn’t load ${short(p.key)} · Retry")
+        }
+        else -> Text(if (p.kind == "profile") "Loading profile…" else "Loading note…", color = Muted)
     }
 }
