@@ -26,10 +26,15 @@ class ImageActionsTest {
     @androidx.test.filters.SdkSuppress(minSdkVersion = 31)
     @Test fun zoomCopyPasteSaveAndBack() {
         val activity = ui.activity
-        val file = File(activity.cacheDir, "fixture.png")
+        val file = File.createTempFile("fixture-", ".png", activity.cacheDir)
         val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.BLUE)
         for (x in 200 until 400) for (y in 0 until 400) bitmap.setPixel(x, y, android.graphics.Color.RED)
+        // Give each run a distinct pixel signature outside the gesture sample area.
+        val signature = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        signature.forEachIndexed { x, value ->
+            bitmap.setPixel(x, 399, android.graphics.Color.rgb(value.toInt() and 255, 0, 0))
+        }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val url = file.toURI().toString()
         ui.runOnUiThread {
@@ -80,21 +85,35 @@ class ImageActionsTest {
         viewer.performTouchInput { longClick() }
         ui.onNodeWithText("Save to Photos").performClick()
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        var id = -1L
-        ui.waitUntil(10000) {
-            resolver.query(collection, arrayOf("_id"), "relative_path=? AND is_pending=0 AND _display_name>=?",
-                arrayOf("Pictures/Canopy/", "Canopy-$start"), "_id DESC")!!.use {
-                if (it.moveToFirst()) id = it.getLong(0)
-            }
-            id >= 0
-        }
-        val saved = android.content.ContentUris.withAppendedId(collection, id)
         try {
-            resolver.openInputStream(saved)!!.use {
-                assertEquals(android.graphics.Color.BLUE, BitmapFactory.decodeStream(it).getPixel(0, 0))
+            ui.waitUntil(10000) {
+                resolver.query(collection, arrayOf("_id", "generation_modified"),
+                    "relative_path=? AND is_pending=0 AND _display_name>=? AND owner_package_name=?",
+                    arrayOf("Pictures/Canopy/", "Canopy-$start", activity.packageName), null)?.use { rows ->
+                    var verified: Pair<android.net.Uri, Long>? = null
+                    while (rows.moveToNext()) {
+                        val uri = android.content.ContentUris.withAppendedId(collection, rows.getLong(0))
+                        val generation = rows.getLong(1)
+                        if (generation <= 0) continue
+                        val matches = try {
+                            resolver.openInputStream(uri)?.use { stream ->
+                                bitmap.sameAs(BitmapFactory.decodeStream(stream))
+                            }
+                        } catch (_: java.io.IOException) {
+                            null
+                        }
+                        if (matches != true) continue
+                        if (verified != null) return@use false // Ambiguous copies.
+                        verified = uri to generation
+                    }
+                    val (uri, generation) = verified ?: return@use false
+                    // Leave the row alone if it changed during verification.
+                    resolver.delete(uri, "generation_modified=? AND owner_package_name=?",
+                        arrayOf(generation.toString(), activity.packageName))
+                    true
+                } ?: false
             }
         } finally {
-            resolver.delete(saved, null, null)
             file.delete()
         }
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
