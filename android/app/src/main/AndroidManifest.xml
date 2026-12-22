@@ -4,6 +4,10 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <queries><intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="nostrsigner" /></intent></queries>
     <application android:name=".CanopyApplication" android:label="Canopy" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/AppTheme" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false">
+        <provider android:name=".ImageClipboardProvider" android:authorities="${applicationId}.images"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/image_paths" />
+        </provider>
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:exported="false" android:screenOrientation="unspecified"
             tools:replace="android:screenOrientation" />

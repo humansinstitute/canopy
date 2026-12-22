@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+Pinch to zoom and drag to pan in the image viewer. Tap to reset. Press and hold a note image in the feed or viewer to copy it for pasting or save it to Photos.
+
 ## 0.4.4
 
 Activity previews the verified note behind a reaction. Canopy keeps public notes and profiles on the device, resolves quotes and missing names while you read, and offers a retry when a lookup fails. Settings shows relay suggestions and an optional Primal lookup service, off by default.

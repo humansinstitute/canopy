@@ -138,3 +138,9 @@ Visible items share a queue of up to 128 pending requests. Each batch handles up
 **Suggested relays** ranks up to eight candidates by distinct followed authors advertising each outbox, additional coverage beyond configured relays, unique recovered event IDs, matched query rate, average time and recency. A completed query with no matching event counts only as completed. Counts describe this device’s public lookup history. Choose **Add Read**, **Add Write** or **Add Both**, then **Save settings** to apply the change.
 
 For the opt-in live fixture, run `CANOPY_LIVE_PRIMAL=1 ./android/gradlew -p android testDebugUnitTest --tests '*RecoveryTest' --rerun-tasks`. The test sends one public note ID and one public author key. The offline instrumentation test `RecoveryDeviceTest` uses a separate disposable database and a generated signing identity.
+
+## Note images
+
+Tap an attachment to open it. Pinch to zoom up to 6×, drag while zoomed and tap to reset. Back closes the viewer. Hold an inline or open image to copy a PNG for apps that accept image paste or save it to Pictures/Canopy via MediaStore. Both actions export a still image at up to 3072 pixels per side, independent of zoom. Clipboard files use temporary app cache storage.
+
+Run ImageActionsTest on API 31 or later for pinch, pan, reset, inline copy, Android rich-content paste, gallery readback and Back.

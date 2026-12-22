@@ -27,7 +27,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.navigation.compose.*
-import coil3.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 
@@ -173,11 +172,10 @@ fun MediaViewer(url: String, onClose: () -> Unit) {
                 }
             } else {
                 var failed by remember(url) { mutableStateOf(false) }
-                AsyncImage(
+                NoteImage(
                     url,
                     "Full-size image",
                     Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 900.dp),
-                    contentScale = ContentScale.Fit,
                     onError = { failed = true },
                 )
                 if (failed)

@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import java.text.DateFormat
 import java.util.Date
@@ -322,16 +321,15 @@ fun NoteCard(
                 }
             }
             images.forEachIndexed { i, url ->
-                AsyncImage(
+                NoteImage(
                     url,
                     "Image attached to note ${i + 1}",
                     Modifier.padding(end = 8.dp)
                         .fillMaxWidth()
                         .heightIn(min = 180.dp, max = 360.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Palette.fill)
-                        .clickable { onMedia(url) },
-                    contentScale = ContentScale.Crop,
+                        .background(Palette.fill),
+                    open = { onMedia(url) },
                 )
             }
             videos.forEach { url ->
