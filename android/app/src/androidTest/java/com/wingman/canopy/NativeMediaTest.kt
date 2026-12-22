@@ -82,22 +82,45 @@ class NativeMediaTest {
                 m.loading.value = false
             }
             ui.onNodeWithText("Play video").performScrollTo().performClick()
-            ui.onNodeWithText("Enter fullscreen").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Close viewer").assertIsDisplayed()
             ui.waitUntil(45000) {
                 ui.onAllNodesWithText("Loading video…").fetchSemanticsNodes().isEmpty()
             }
-            ui.onNodeWithText("Video could not be played. Check the source or connection.")
+            ui.onNodeWithText("Retry video", substring = true)
                 .assertDoesNotExist()
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             device.executeShellCommand("mkdir -p /data/local/tmp/canopy-native-validation")
             device.executeShellCommand(
                 "screencap -p /data/local/tmp/canopy-native-validation/native-video-decoded.png"
             )
-            ui.onNodeWithText("Enter fullscreen").performClick()
-            ui.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
+            val player = ui.runOnIdle {
+                val views = mutableListOf<androidx.media3.ui.PlayerView>()
+                fun visit(view: android.view.View) {
+                    if (view is androidx.media3.ui.PlayerView) views.add(view)
+                    if (view is android.view.ViewGroup) {
+                        for (i in 0 until view.childCount) visit(view.getChildAt(i))
+                    }
+                }
+                android.view.inspector.WindowInspector.getGlobalWindowViews().forEach(::visit)
+                val surface = views.single()
+                assertEquals(device.displayWidth, surface.width)
+                assertEquals(device.displayHeight, surface.height)
+                assertTrue(surface.useController)
+                surface.showController()
+                checkNotNull(surface.player)
+            }
+            ui.waitUntil(5000) { ui.runOnUiThread { player.isPlaying && player.currentPosition > 250 } }
+            device.executeShellCommand(
+                "screencap -p /data/local/tmp/canopy-native-validation/native-video-controls.png"
+            )
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            ui.runOnUiThread { assertFalse(player.playWhenReady) }
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ui.waitForIdle()
             device.pressBack()
-            ui.onNodeWithText("Enter fullscreen").assertIsDisplayed()
-            ui.onNodeWithContentDescription("Close").performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Close viewer").fetchSemanticsNodes().isEmpty() }
+            ui.runOnIdle { assertEquals(androidx.media3.common.Player.STATE_IDLE, player.playbackState) }
+            ui.onNodeWithText("Play video").assertIsDisplayed()
             ui.onNodeWithContentDescription("Compose note").performClick()
             ui.onNodeWithContentDescription("Add image (0 of 4)").performClick()
             device.wait(Until.gone(By.pkg(BuildConfig.APPLICATION_ID).depth(0)), 10000)

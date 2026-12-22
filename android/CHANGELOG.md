@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6
+
+Open photos and videos directly in a dark fullscreen viewer. Pinch around a detail to enlarge it beyond the original image bounds. Tap to reset or use Back to return to the note.
+
 ## 0.4.5
 
 Pinch to zoom and drag to pan in the image viewer. Tap to reset. Press and hold a note image in the feed or viewer to copy it for pasting or save it to Photos.

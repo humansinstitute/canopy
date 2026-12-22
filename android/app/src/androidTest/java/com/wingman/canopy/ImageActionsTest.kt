@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.provider.MediaStore
 import android.widget.EditText
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +22,63 @@ import java.io.File
 
 class ImageActionsTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun wideAndTallCoverPhysicalScreen() {
+        val activity = ui.activity
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val dir = File(activity.getExternalFilesDir(null), "lightbox").apply { mkdirs() }
+        for ((name, w, h) in listOf(Triple("wide", 800, 400), Triple("tall", 300, 1200))) {
+            val file = File.createTempFile(name, ".png", activity.cacheDir)
+            try {
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.GREEN)
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                ui.runOnUiThread {
+                    activity.setContent {
+                        var show by remember(name) { mutableStateOf(true) }
+                        if (show) Lightbox({ show = false }) {
+                            NoteImage(file.toURI().toString(), name, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+                val viewer = ui.onNodeWithContentDescription(name)
+                fun capture(stage: String): Bitmap {
+                    ui.waitForIdle()
+                    val screen = instrumentation.uiAutomation.takeScreenshot()
+                    File(dir, "$name-$stage.png").outputStream().use {
+                        screen.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    return screen
+                }
+                val x = device.displayWidth / 2
+                val y = device.displayHeight / 2
+                ui.waitUntil(10000) {
+                    android.graphics.Color.green(instrumentation.uiAutomation.takeScreenshot().getPixel(x, y)) > 220
+                }
+                val fit = capture("fit")
+                val edgeX = if (name == "wide") x else 8
+                val edgeY = if (name == "wide") 8 else y
+                assertTrue(android.graphics.Color.green(fit.getPixel(edgeX, edgeY)) < 10)
+                assertTrue(android.graphics.Color.green(fit.getPixel(2 * x - edgeX, 2 * y - edgeY)) < 10)
+                assertTrue(android.graphics.Color.green(fit.getPixel(if (edgeX == x) 8 else x, if (edgeY == y) 8 else y)) > 245)
+                viewer.performTouchInput {
+                    val span = Offset(width * .055f, 0f)
+                    pinch(center - span, center + span, centerLeft, centerRight)
+                }
+                val zoom = capture("zoom")
+                for (px in listOf(8, x, x * 2 - 9)) {
+                    for (py in listOf(8, y, y * 2 - 9)) {
+                        assertTrue("$name ($px,$py)", android.graphics.Color.green(zoom.getPixel(px, py)) > 245)
+                    }
+                }
+                ui.onNodeWithContentDescription("Close viewer").performClick()
+                viewer.assertDoesNotExist()
+            } finally {
+                file.delete()
+            }
+        }
+    }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 31)
     @Test fun zoomCopyPasteSaveAndBack() {
@@ -41,8 +98,8 @@ class ImageActionsTest {
             activity.setContent {
                 var show by remember { mutableStateOf(false) }
                 NoteImage(url, "Inline", Modifier.size(240.dp), open = { show = true })
-                if (show) FullDialog("Image viewer", { show = false }) {
-                    NoteImage(url, "Full-size image", Modifier.size(320.dp))
+                if (show) Lightbox({ show = false }) {
+                    NoteImage(url, "Full-size image", Modifier.fillMaxSize())
                 }
             }
         }
@@ -108,16 +165,17 @@ class ImageActionsTest {
                     }
                     val (uri, generation) = verified ?: return@use false
                     // Leave the row alone if it changed during verification.
-                    resolver.delete(uri, "generation_modified=? AND owner_package_name=?",
-                        arrayOf(generation.toString(), activity.packageName))
-                    true
+                    resolver.delete(collection, "_id=? AND generation_modified=? AND owner_package_name=?",
+                        arrayOf(uri.lastPathSegment!!, generation.toString(), activity.packageName)) == 1
                 } ?: false
             }
         } finally {
             file.delete()
         }
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
-        viewer.assertDoesNotExist()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithContentDescription("Full-size image").fetchSemanticsNodes().isEmpty()
+        }
         inline.assertExists()
     }
 }

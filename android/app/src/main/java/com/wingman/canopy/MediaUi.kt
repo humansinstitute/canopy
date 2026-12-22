@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,9 +66,10 @@ fun MediaViewer(url: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val video =
         Regex("\\.(mp4|webm|mov|m3u8)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(url)
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val player =
-        remember(url) {
+        remember(url, lifecycle) {
             if (video && safeHttps(url))
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(
@@ -91,9 +92,8 @@ fun MediaViewer(url: String, onClose: () -> Unit) {
                     }
             else null
         }
-    var playbackError by remember { mutableStateOf<String?>(null) }
+    var playbackError by remember(url) { mutableStateOf<String?>(null) }
     var firstFrame by remember(url) { mutableStateOf(false) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player, lifecycle) {
         val observer =
             androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -117,73 +117,58 @@ fun MediaViewer(url: String, onClose: () -> Unit) {
             player?.release()
         }
     }
-    if (fullscreen && player != null)
-        Dialog(
-            onDismissRequest = { fullscreen = false },
-            properties =
-                DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Lightbox(onClose) {
+        if (!safeHttps(url)) Text("Untrusted media URL was rejected.", color = Color.White)
+        else {
+            if (player != null) {
                 AndroidView(
-                    factory = {
-                        PlayerView(it).apply {
-                            this.player = player
-                            useController = true
-                        }
-                    },
+                    factory = { PlayerView(it) },
+                    update = { it.player = player },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = { it.player = null },
                 )
-                IconButton(
-                    onClick = { fullscreen = false },
-                    modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding(),
-                ) {
-                    Icon(Icons.Outlined.Close, "Exit fullscreen", tint = Color.White)
-                }
-            }
-        }
-    else
-        FullDialog(if (video) "Video" else "Image viewer", onClose) {
-            if (!safeHttps(url)) Text("Untrusted media URL was rejected.")
-            else if (player != null) {
-                AndroidView(
-                    factory = {
-                        PlayerView(it).apply {
-                            this.player = player
-                            useController = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(360.dp),
-                    onRelease = { it.player = null },
-                )
-                if (!firstFrame && playbackError == null) Text("Loading video…", color = Muted)
-                TextButton(onClick = { fullscreen = true }) { Text("Enter fullscreen") }
+                if (!firstFrame && playbackError == null) Text("Loading video…", color = Color.White)
                 playbackError?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(
-                        onClick = {
-                            playbackError = null
-                            player.prepare()
-                            player.play()
-                        }
-                    ) {
-                        Text("Retry video")
-                    }
+                    TextButton(onClick = {
+                        playbackError = null
+                        player.prepare()
+                        player.play()
+                    }) { Text("$it Retry video", color = Color.White) }
                 }
             } else {
                 var failed by remember(url) { mutableStateOf(false) }
-                NoteImage(
-                    url,
-                    "Full-size image",
-                    Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 900.dp),
-                    onError = { failed = true },
-                )
-                if (failed)
-                    Text(
-                        "Image could not load. You can open the source below.",
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                NoteImage(url, "Full-size image", Modifier.fillMaxSize(), onError = { failed = true })
+                if (failed) Text("Image could not load.", color = Color.White)
             }
-            TextButton(onClick = { external(context, url) {} }) { Text("Open source in browser") }
+            TextButton(
+                onClick = { external(context, url) {} },
+                modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().background(Color.Black.copy(alpha = .55f)),
+            ) { Text("Open source in browser", color = Color.White) }
         }
+    }
+}
+
+@Composable
+internal fun Lightbox(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(view) {
+            val window = (view.parent as androidx.compose.ui.window.DialogWindowProvider).window
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            bars.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            onDispose { /* The dialog owns this window. */ }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            content()
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().background(Color.Black.copy(alpha = .55f)),
+            ) { Icon(Icons.Outlined.Close, "Close viewer", tint = Color.White) }
+        }
+    }
 }

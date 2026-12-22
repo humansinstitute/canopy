@@ -14,9 +14,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -35,18 +36,31 @@ fun NoteImage(url: String, description: String, modifier: Modifier, open: (() ->
     var busy by remember(url) { mutableStateOf(false) }
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val transform = rememberTransformableState { zoom, pan, _ ->
-        val next = (scale * zoom).coerceIn(1f, 6f)
-        val moved = offset * (next / scale) + pan
-        val x = size.width * (next - 1) / 2
-        val y = size.height * (next - 1) / 2
-        offset = Offset(moved.x.coerceIn(-x, x), moved.y.coerceIn(-y, y))
-        scale = next
-    }
+    var aspect by remember(url) { mutableFloatStateOf(1f) }
+    var bounds by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val viewport = if (open != null) modifier else modifier.clipToBounds()
-        .onSizeChanged { size = it }
-        .transformable(state = transform, canPan = { scale > 1f })
+        .onSizeChanged {
+            bounds = it
+            scale = 1f
+            offset = Offset.Zero
+        }
+        .pointerInput(url, aspect, bounds) {
+            val width = size.width.toFloat()
+            val height = size.height.toFloat()
+            val fitWidth = minOf(width, height * aspect)
+            val fitHeight = fitWidth / aspect
+            val center = Offset(width, height) / 2f
+            val limit = maxOf(6f, width / fitWidth, height / fitHeight)
+            detectTransformGestures { centroid, pan, zoom, _ ->
+                val next = (scale * zoom).coerceIn(1f, limit)
+                val focus = centroid - center
+                val moved = focus + (offset - focus) * (next / scale) + pan
+                val x = maxOf(0f, (fitWidth * next - width) / 2)
+                val y = maxOf(0f, (fitHeight * next - height) / 2)
+                offset = Offset(moved.x.coerceIn(-x, x), moved.y.coerceIn(-y, y))
+                scale = next
+            }
+        }
         .semantics { stateDescription = "Zoom ${(scale * 100).toInt()}%" }
 
     AsyncImage(
@@ -63,6 +77,10 @@ fun NoteImage(url: String, description: String, modifier: Modifier, open: (() ->
             translationY = offset.y
         },
         contentScale = if (open == null) ContentScale.Fit else ContentScale.Crop,
+        onSuccess = {
+            val image = it.result.image
+            if (image.width > 0 && image.height > 0) aspect = image.width.toFloat() / image.height
+        },
         onError = { onError() },
     )
 

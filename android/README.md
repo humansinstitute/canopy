@@ -139,8 +139,8 @@ Visible items share a queue of up to 128 pending requests. Each batch handles up
 
 For the opt-in live fixture, run `CANOPY_LIVE_PRIMAL=1 ./android/gradlew -p android testDebugUnitTest --tests '*RecoveryTest' --rerun-tasks`. The test sends one public note ID and one public author key. The offline instrumentation test `RecoveryDeviceTest` uses a separate disposable database and a generated signing identity.
 
-## Note images
+## Fullscreen media
 
-Tap an attachment to open it. Pinch to zoom up to 6×, drag while zoomed and tap to reset. Back closes the viewer. Hold an inline or open image to copy a PNG for apps that accept image paste or save it to Pictures/Canopy via MediaStore. Both actions export a still image at up to 3072 pixels per side, independent of zoom. Clipboard files use temporary app cache storage.
+Tap an image or Play video in a feed or thread to open the dark fullscreen viewer. Images start fitted to the screen. Pinch around a point to zoom, drag to pan and tap to reset. Zoom reaches at least 6× and can go further for narrow or panoramic images. Video controls appear on tap. Leaving the app pauses playback. Close or Back returns to the same note. Hold an inline or open image to copy a PNG for apps that accept image paste or save it to Pictures/Canopy via MediaStore. Both actions export a still image at up to 3072 pixels per side, independent of zoom. Clipboard files use temporary app cache storage.
 
-Run ImageActionsTest on API 31 or later for pinch, pan, reset, inline copy, Android rich-content paste, gallery readback and Back.
+Run ImageActionsTest on API 31 or later for wide and tall screen pixel checks, pinch, pan, reset, inline copy, Android rich-content paste, gallery readback and Back.
